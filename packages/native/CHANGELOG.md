@@ -1,5 +1,13 @@
 # @granite-js/native
 
+## 3.2.0
+
+### Patch Changes
+
+- @granite-js/image@3.2.0
+- @granite-js/lottie@3.2.0
+- @granite-js/video@3.2.0
+
 ## 3.1.0
 
 ### Patch Changes
