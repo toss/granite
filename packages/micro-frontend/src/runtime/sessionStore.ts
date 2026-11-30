@@ -23,7 +23,9 @@ function reduceSessions(
   const session = sessions.find(({ sessionId }) => sessionId === event.params.sessionId);
   switch (event.name) {
     case 'openApp':
-      return session == null ? [...sessions, Object.freeze({ ...event.params, isVisible: false })] : sessions;
+      return session == null
+        ? [...sessions, Object.freeze({ ...event.params, isVisible: event.params.isVisible ?? false })]
+        : sessions;
     case 'closeApp':
       return session == null ? sessions : sessions.filter(({ sessionId }) => sessionId !== event.params.sessionId);
     case 'sessionVisibilityChanged':

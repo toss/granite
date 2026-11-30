@@ -33,6 +33,20 @@ describe('parseNativeRuntimeEvent', () => {
     });
   });
 
+  it.each([true, false])('keeps the visibility an openApp event carries (%s)', (isVisible) => {
+    const params = { appName: 'cart', scheme: 'granite://cart', sessionId: 'session-1', isVisible };
+
+    expect(parseNativeRuntimeEvent({ name: 'openApp', params })).toEqual({ name: 'openApp', params });
+  });
+
+  it.each(['true', 1, null])('rejects an openApp visibility that is not a boolean (%s)', (isVisible) => {
+    const params = { appName: 'cart', scheme: 'granite://cart', sessionId: 'session-1', isVisible };
+
+    expect(() => parseNativeRuntimeEvent({ name: 'openApp', params: params as never })).toThrow(
+      InvalidNativeRuntimeEventError
+    );
+  });
+
   it('rejects unknown events and missing required parameters', () => {
     expect(() => parseNativeRuntimeEvent({ name: 'unknown', params: {} })).toThrow(InvalidNativeRuntimeEventError);
     expect(() =>

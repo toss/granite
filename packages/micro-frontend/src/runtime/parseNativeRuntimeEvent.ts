@@ -10,6 +10,14 @@ function requireString(event: NativeMicroFrontendRuntimeEvent, fieldName: 'appNa
   return value;
 }
 
+function requireBoolean(event: NativeMicroFrontendRuntimeEvent, fieldName: 'isVisible'): boolean {
+  const value = event.params[fieldName];
+  if (typeof value !== 'boolean') {
+    throw new InvalidNativeRuntimeEventError(event.name, fieldName);
+  }
+  return value;
+}
+
 export function parseNativeRuntimeEvent(event: NativeMicroFrontendRuntimeEvent): MicroFrontendRuntimeEvent {
   switch (event.name) {
     case 'preloadApp':
@@ -25,6 +33,7 @@ export function parseNativeRuntimeEvent(event: NativeMicroFrontendRuntimeEvent):
           appName: requireString(event, 'appName'),
           scheme: requireString(event, 'scheme'),
           sessionId: requireString(event, 'sessionId'),
+          ...(event.params.isVisible === undefined ? {} : { isVisible: requireBoolean(event, 'isVisible') }),
         },
       };
 
@@ -34,19 +43,14 @@ export function parseNativeRuntimeEvent(event: NativeMicroFrontendRuntimeEvent):
         params: { sessionId: requireString(event, 'sessionId') },
       };
 
-    case 'sessionVisibilityChanged': {
-      const isVisible = event.params.isVisible;
-      if (typeof isVisible !== 'boolean') {
-        throw new InvalidNativeRuntimeEventError(event.name, 'isVisible');
-      }
+    case 'sessionVisibilityChanged':
       return {
         name: 'sessionVisibilityChanged',
         params: {
-          isVisible,
+          isVisible: requireBoolean(event, 'isVisible'),
           sessionId: requireString(event, 'sessionId'),
         },
       };
-    }
 
     default:
       throw new InvalidNativeRuntimeEventError(event.name);
