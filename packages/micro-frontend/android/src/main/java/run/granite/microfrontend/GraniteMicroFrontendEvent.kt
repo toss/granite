@@ -21,6 +21,7 @@ sealed interface GraniteMicroFrontendEvent {
         val sessionId: String,
         val appName: String,
         val scheme: String,
+        val isVisible: Boolean = false,
     ) : GraniteMicroFrontendEvent {
         override fun toWritableMap(): WritableMap = eventMap(
             name = "openApp",
@@ -28,6 +29,7 @@ sealed interface GraniteMicroFrontendEvent {
                 putString("sessionId", sessionId)
                 putString("appName", appName)
                 putString("scheme", scheme)
+                putBoolean("isVisible", isVisible)
             },
         )
     }

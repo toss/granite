@@ -28,6 +28,8 @@ export type MicroFrontendRuntimeEvent =
         readonly sessionId: string;
         readonly appName: string;
         readonly scheme: string;
+        /** Whether the session is visible as it opens. iOS and older Android runtimes leave it out. */
+        readonly isVisible?: boolean;
       };
     }
   | {

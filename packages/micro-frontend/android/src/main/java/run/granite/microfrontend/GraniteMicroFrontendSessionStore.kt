@@ -67,7 +67,7 @@ internal class GraniteMicroFrontendSessionStore(
         return GraniteMicroFrontendSessionRegistration(this, sessionId, token)
     }
 
-    fun openApp(sessionId: String, token: String, appName: String, scheme: String): Boolean {
+    fun openApp(sessionId: String, token: String, appName: String, scheme: String, isVisible: Boolean): Boolean {
         require(appName.isNotBlank()) { "appName must not be blank" }
         require(scheme.isNotBlank()) { "scheme must not be blank" }
         return synchronized(lock) {
@@ -76,7 +76,10 @@ internal class GraniteMicroFrontendSessionStore(
                 return false
             }
             session.opened = true
-            emit(GraniteMicroFrontendEvent.OpenApp(sessionId, appName, scheme))
+            // Not recorded as reported: the first setVisible must still emit, both true for a JavaScript bundle that does
+            // not read isVisible and false for one that does.
+            if (isVisible) session.reportedVisible = null
+            emit(GraniteMicroFrontendEvent.OpenApp(sessionId, appName, scheme, isVisible))
             true
         }
     }
@@ -84,10 +87,10 @@ internal class GraniteMicroFrontendSessionStore(
     fun setVisible(sessionId: String, token: String, isVisible: Boolean): Boolean {
         return synchronized(lock) {
             val session = sessions[sessionId] ?: return false
-            if (session.token != token || !session.opened || session.closed || session.isVisible == isVisible) {
+            if (session.token != token || !session.opened || session.closed || session.reportedVisible == isVisible) {
                 return false
             }
-            session.isVisible = isVisible
+            session.reportedVisible = isVisible
             emit(GraniteMicroFrontendEvent.SessionVisibilityChanged(sessionId, isVisible))
             true
         }
@@ -220,7 +223,7 @@ internal class GraniteMicroFrontendSessionStore(
     private data class SessionEntry(
         val token: String,
         var opened: Boolean = false,
-        var isVisible: Boolean = false,
+        var reportedVisible: Boolean? = false,
         var closed: Boolean = false,
     )
 
@@ -234,7 +237,13 @@ class GraniteMicroFrontendSessionRegistration internal constructor(
     private val sessionId: String,
     private val token: String,
 ) : AutoCloseable {
-    fun openApp(appName: String, scheme: String): Boolean = store.openApp(sessionId, token, appName, scheme)
+    /**
+     * [isVisible] is the visibility the session starts with in JavaScript, before any [setVisible] event arrives.
+     * It does not replace [setVisible]: report the visibility there as well.
+     */
+    @JvmOverloads
+    fun openApp(appName: String, scheme: String, isVisible: Boolean = false): Boolean =
+        store.openApp(sessionId, token, appName, scheme, isVisible)
 
     fun setVisible(isVisible: Boolean): Boolean = store.setVisible(sessionId, token, isVisible)
 

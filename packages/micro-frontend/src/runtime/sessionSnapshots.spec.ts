@@ -48,6 +48,23 @@ describe('runtime session snapshots', () => {
     expect(runtime.getSessions()).toEqual([{ ...firstOpen.params, isVisible: false }]);
   });
 
+  it('opens a session with the visibility openApp carries and ignores the same value reported later', () => {
+    // Given
+    const { runtime, emit } = createSessionRuntimeFixture();
+    const changes = vi.fn();
+    runtime.onSessionsChanged(changes);
+
+    // When
+    emit({ ...firstOpen, params: { ...firstOpen.params, isVisible: true } });
+    const opened = runtime.getSessions();
+    emit({ name: 'sessionVisibilityChanged', params: { sessionId: 'catalog:1', isVisible: true } });
+
+    // Then
+    expect(opened).toEqual([{ ...firstOpen.params, isVisible: true }]);
+    expect(runtime.getSessions()).toBe(opened);
+    expect(changes).toHaveBeenCalledOnce();
+  });
+
   it('preserves opening order and distinguishes multiple sessions of the same app', () => {
     // Given
     const { runtime, emit } = createSessionRuntimeFixture();

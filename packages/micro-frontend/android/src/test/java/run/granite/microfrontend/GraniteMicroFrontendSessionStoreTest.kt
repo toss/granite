@@ -48,6 +48,48 @@ class GraniteMicroFrontendSessionStoreTest {
     }
 
     @Test
+    fun `a session opened as visible still emits its first visible update`() {
+        val events = mutableListOf<GraniteMicroFrontendEvent>()
+        val store = GraniteMicroFrontendSessionStore(events::add)
+        val registration = store.registerSession("session-1")
+
+        assertTrue(registration.openApp("shopping", "granite://shopping", isVisible = true))
+        assertTrue(registration.setVisible(true))
+
+        assertEquals(
+            listOf(
+                GraniteMicroFrontendEvent.OpenApp("session-1", "shopping", "granite://shopping", isVisible = true),
+                GraniteMicroFrontendEvent.SessionVisibilityChanged("session-1", true),
+            ),
+            events,
+        )
+    }
+
+    @Test
+    fun `a session opened as visible emits a first hidden update`() {
+        val events = mutableListOf<GraniteMicroFrontendEvent>()
+        val store = GraniteMicroFrontendSessionStore(events::add)
+        val registration = store.registerSession("session-1")
+
+        assertTrue(registration.openApp("shopping", "granite://shopping", isVisible = true))
+        assertTrue(registration.setVisible(false))
+
+        assertEquals(GraniteMicroFrontendEvent.SessionVisibilityChanged("session-1", false), events.last())
+    }
+
+    @Test
+    fun `a session opened without visibility skips a first hidden update`() {
+        val events = mutableListOf<GraniteMicroFrontendEvent>()
+        val store = GraniteMicroFrontendSessionStore(events::add)
+        val registration = store.registerSession("session-1")
+
+        assertTrue(registration.openApp("shopping", "granite://shopping"))
+        assertFalse(registration.setVisible(false))
+
+        assertEquals(listOf(GraniteMicroFrontendEvent.OpenApp("session-1", "shopping", "granite://shopping")), events)
+    }
+
+    @Test
     fun `session visibility updates are idempotent per session`() {
         val events = mutableListOf<GraniteMicroFrontendEvent>()
         val store = GraniteMicroFrontendSessionStore(events::add)
