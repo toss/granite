@@ -1,5 +1,12 @@
 # @granite-js/cli
 
+## 3.2.0
+
+### Patch Changes
+
+- @granite-js/config@3.2.0
+- @granite-js/utils@3.2.0
+
 ## 3.1.0
 
 ### Patch Changes

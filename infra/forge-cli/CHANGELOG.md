@@ -1,5 +1,12 @@
 # @granite-js/forge-cli
 
+## 3.2.0
+
+### Patch Changes
+
+- @granite-js/deployment-manager@3.2.0
+- @granite-js/plugin-core@3.2.0
+
 ## 3.1.0
 
 ### Patch Changes
