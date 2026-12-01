@@ -24,8 +24,8 @@ describe('container init', () => {
   it('gives every container the host share scope without a hook', () => {
     installContainerInit(undefined);
     getMicroFrontendGlobalContext().__SHARED__.react = { get: () => 'react', loaded: true };
-    expect(initContainer({ appName: 'shopping' })?.get('react')).toBe('react');
-    expect(() => initContainer({ appName: 'shopping' })?.get('missing')).toThrow(
+    expect(initContainer({ appName: 'example' })?.get('react')).toBe('react');
+    expect(() => initContainer({ appName: 'example' })?.get('missing')).toThrow(
       'Shared module missing is not registered'
     );
   });
@@ -51,10 +51,10 @@ describe('container init', () => {
     shared['brick-module'] = { get: () => 'brick', loaded: true };
     shared.react = { get: () => 'react', loaded: true };
 
-    const scope = initContainer({ appName: 'shopping', sourceUrl: 'shopping.hbc' });
-    expect(scope?.get('brick-module')).toEqual({ scopedTo: 'shopping@1', base: 'brick' });
+    const scope = initContainer({ appName: 'example', sourceUrl: 'example.hbc' });
+    expect(scope?.get('brick-module')).toEqual({ scopedTo: 'example@1', base: 'brick' });
     expect(scope?.get('react')).toBe('react');
-    expect(seen).toEqual([{ instanceId: 'shopping@1', appName: 'shopping', sourceUrl: 'shopping.hbc' }]);
+    expect(seen).toEqual([{ instanceId: 'example@1', appName: 'example', sourceUrl: 'example.hbc' }]);
   });
 
   it('ignores values that are not evaluation arguments', () => {
@@ -72,14 +72,14 @@ describe('container init', () => {
       seen.push(container.instanceId);
     });
     // Native evaluates the bundle: the wrapper defines the container, then initializes it in the same run.
-    instanceIdForDefinition('shopping');
-    initContainer({ appName: 'shopping', sourceUrl: 'shopping.hbc' });
+    instanceIdForDefinition('example');
+    initContainer({ appName: 'example', sourceUrl: 'example.hbc' });
     // An older native evaluator passes its own id: ignored.
     instanceIdForDefinition('bare');
     initContainer({ evalId: '95299355399413-2', appName: 'bare' });
     // The runtime issues an instance's id and passes it to the run.
-    initContainer({ instanceId: nextInstanceId('shopping'), appName: 'shopping' });
+    initContainer({ instanceId: nextInstanceId('example'), appName: 'example' });
 
-    expect(seen).toEqual(['shopping@1', 'bare@1', 'shopping@2']);
+    expect(seen).toEqual(['example@1', 'bare@1', 'example@2']);
   });
 });

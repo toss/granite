@@ -16,7 +16,7 @@ class GraniteMicroFrontendRuntimeEventRouterTest {
         val router = GraniteMicroFrontendRuntimeEventRouter()
         val activeRuntime = RecordingEventTarget()
         val unrelatedRuntime = RecordingEventTarget()
-        val event = GraniteMicroFrontendEvent.PreloadApp("shopping")
+        val event = GraniteMicroFrontendEvent.PreloadApp("example")
         router.attach(activeRuntime)
         router.startEventDelivery(activeRuntime)
 
@@ -32,7 +32,7 @@ class GraniteMicroFrontendRuntimeEventRouterTest {
     fun `events queued before delivery starts are sent to the runtime that starts delivery`() {
         val router = GraniteMicroFrontendRuntimeEventRouter()
         val runtime = RecordingEventTarget()
-        val event = GraniteMicroFrontendEvent.PreloadApp("shopping")
+        val event = GraniteMicroFrontendEvent.PreloadApp("example")
         router.attach(runtime)
         router.emit(event)
 
@@ -58,7 +58,7 @@ class GraniteMicroFrontendRuntimeEventRouterTest {
                 return true
             }
         }
-        val open = GraniteMicroFrontendEvent.OpenApp("session-1", "shopping", "granite://shopping")
+        val open = GraniteMicroFrontendEvent.OpenApp("session-1", "example", "granite://example")
         val close = GraniteMicroFrontendEvent.CloseApp("session-1")
 
         router.emit(open)
@@ -81,7 +81,7 @@ class GraniteMicroFrontendRuntimeEventRouterTest {
     fun `failed event delivery is retried before newer events`() {
         val events = mutableListOf<GraniteMicroFrontendEvent>()
         val router = GraniteMicroFrontendRuntimeEventRouter()
-        val open = GraniteMicroFrontendEvent.OpenApp("session-1", "shopping", "granite://shopping")
+        val open = GraniteMicroFrontendEvent.OpenApp("session-1", "example", "granite://example")
         val close = GraniteMicroFrontendEvent.CloseApp("session-1")
         var shouldFail = true
         val target = object : GraniteMicroFrontendRuntimeEventTarget {
@@ -127,7 +127,7 @@ class GraniteMicroFrontendRuntimeEventRouterTest {
                 return true
             }
         }
-        val open = GraniteMicroFrontendEvent.OpenApp("session-1", "shopping", "granite://shopping")
+        val open = GraniteMicroFrontendEvent.OpenApp("session-1", "example", "granite://example")
         val close = GraniteMicroFrontendEvent.CloseApp("session-1")
         router.attach(firstTarget)
         router.startEventDelivery(firstTarget)
@@ -154,7 +154,7 @@ class GraniteMicroFrontendRuntimeEventRouterTest {
             override fun emit(event: GraniteMicroFrontendEvent, onDelivered: () -> Unit): Boolean = false
         }
         val replacementRuntime = RecordingEventTarget()
-        val open = GraniteMicroFrontendEvent.OpenApp("session-1", "shopping", "granite://shopping")
+        val open = GraniteMicroFrontendEvent.OpenApp("session-1", "example", "granite://example")
         router.attach(unavailableRuntime)
         router.startEventDelivery(unavailableRuntime)
 
@@ -177,7 +177,7 @@ class GraniteMicroFrontendRuntimeEventRouterTest {
             }
         }
         val replacementRuntime = RecordingEventTarget()
-        val open = GraniteMicroFrontendEvent.OpenApp("session-1", "shopping", "granite://shopping")
+        val open = GraniteMicroFrontendEvent.OpenApp("session-1", "example", "granite://example")
         router.attach(destroyedRuntime)
         router.startEventDelivery(destroyedRuntime)
 

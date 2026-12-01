@@ -31,8 +31,8 @@ class GraniteMicroFrontendSessionUnmountTest {
         }
     }
 
-    private fun openedSession(store: GraniteMicroFrontendSessionStore, id: String = "shopping:1") =
-        store.registerSession(id).also { it.openApp("shopping", "granite://shopping") }
+    private fun openedSession(store: GraniteMicroFrontendSessionStore, id: String = "example:1") =
+        store.registerSession(id).also { it.openApp("example", "granite://example") }
 
     @Test
     fun `a closed session is released when JavaScript reports the unmount`() {
@@ -47,12 +47,12 @@ class GraniteMicroFrontendSessionUnmountTest {
         scheduler.runPosted()
         assertEquals(emptyList<String>(), reasons)
 
-        store.sessionDidUnmount("shopping:1")
+        store.sessionDidUnmount("example:1")
         scheduler.runPosted()
         scheduler.runDelayed()
 
         assertEquals(listOf(GraniteMicroFrontendSessionReleaseReason.UNMOUNTED), reasons)
-        assertEquals(GraniteMicroFrontendEvent.CloseApp("shopping:1"), events.last())
+        assertEquals(GraniteMicroFrontendEvent.CloseApp("example:1"), events.last())
     }
 
     @Test
@@ -63,7 +63,7 @@ class GraniteMicroFrontendSessionUnmountTest {
 
         openedSession(store).closeApp(3_000) { reasons += it }
         scheduler.runDelayed()
-        store.sessionDidUnmount("shopping:1")
+        store.sessionDidUnmount("example:1")
         scheduler.runPosted()
 
         assertEquals(listOf(GraniteMicroFrontendSessionReleaseReason.TIMEOUT), reasons)
@@ -75,8 +75,8 @@ class GraniteMicroFrontendSessionUnmountTest {
         val store = GraniteMicroFrontendSessionStore({}, scheduler)
         val reasons = mutableListOf<String>()
 
-        openedSession(store, "shopping:1").closeApp(3_000) { reasons += "1:$it" }
-        openedSession(store, "shopping:2").closeApp(3_000) { reasons += "2:$it" }
+        openedSession(store, "example:1").closeApp(3_000) { reasons += "1:$it" }
+        openedSession(store, "example:2").closeApp(3_000) { reasons += "2:$it" }
         store.releaseAllAwaitingUnmount(GraniteMicroFrontendSessionReleaseReason.RUNTIME_DETACHED)
         scheduler.runDelayed()
 
@@ -90,7 +90,7 @@ class GraniteMicroFrontendSessionUnmountTest {
         val store = GraniteMicroFrontendSessionStore(events::add, scheduler)
         val reasons = mutableListOf<String>()
 
-        assertFalse(store.registerSession("shopping:1").closeApp(3_000) { reasons += it })
+        assertFalse(store.registerSession("example:1").closeApp(3_000) { reasons += it })
         scheduler.runPosted()
 
         assertEquals(listOf(GraniteMicroFrontendSessionReleaseReason.NOT_OPENED), reasons)
@@ -110,12 +110,12 @@ class GraniteMicroFrontendSessionUnmountTest {
         scheduler.runPosted()
         assertEquals(emptyList<String>(), reasons)
 
-        store.sessionDidUnmount("shopping:1")
+        store.sessionDidUnmount("example:1")
         scheduler.runPosted()
         scheduler.runDelayed()
 
         assertEquals(listOf("first:unmounted", "second:unmounted"), reasons)
-        assertEquals(1, events.count { it == GraniteMicroFrontendEvent.CloseApp("shopping:1") })
+        assertEquals(1, events.count { it == GraniteMicroFrontendEvent.CloseApp("example:1") })
     }
 
     @Test
@@ -144,7 +144,7 @@ class GraniteMicroFrontendSessionUnmountTest {
         val reasons = mutableListOf<String>()
 
         registration.closeApp(3_000) { reasons += "first:$it" }
-        store.sessionDidUnmount("shopping:1")
+        store.sessionDidUnmount("example:1")
         scheduler.runPosted()
         assertFalse(registration.closeApp(3_000) { reasons += "second:$it" })
         scheduler.runPosted()
@@ -182,11 +182,11 @@ class GraniteMicroFrontendSessionUnmountTest {
         first.close()
         openedSession(store).closeApp(3_000) { reasons += "second:$it" }
 
-        store.sessionDidUnmount("shopping:1")
+        store.sessionDidUnmount("example:1")
         scheduler.runPosted()
         assertEquals(listOf("first:unmounted"), reasons)
 
-        store.sessionDidUnmount("shopping:1")
+        store.sessionDidUnmount("example:1")
         scheduler.runPosted()
         assertEquals(listOf("first:unmounted", "second:unmounted"), reasons)
     }
@@ -198,7 +198,7 @@ class GraniteMicroFrontendSessionUnmountTest {
         val reasons = mutableListOf<String>()
         openedSession(store).closeApp(3_000) { reasons += it }
 
-        store.sessionDidUnmount("shopping:2")
+        store.sessionDidUnmount("example:2")
         scheduler.runPosted()
 
         assertEquals(emptyList<String>(), reasons)

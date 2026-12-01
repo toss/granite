@@ -14,7 +14,7 @@ export interface CreateMicroFrontendRuntimeOptions {
   readonly onPreloadError?: (error: unknown) => void;
   readonly hooks?: MicroFrontendRuntimeHooks;
   /**
-   * Formats each app instance's id. Default: `<appName>@<sequence>` (`shopping@1`). `bundle` is what the adapter's
+   * Formats each app instance's id. Default: `<appName>@<sequence>` (`example@1`). `bundle` is what the adapter's
    * `loadBundle` returned for the evaluation that defined the instance's container, so a host can add what its loader
    * knows (for example a deployment id). Every id must be unique in the runtime.
    */

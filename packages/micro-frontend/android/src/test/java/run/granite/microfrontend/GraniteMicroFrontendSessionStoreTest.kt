@@ -17,14 +17,14 @@ class GraniteMicroFrontendSessionStoreTest {
         val store = GraniteMicroFrontendSessionStore(events::add)
         val registration = store.registerSession("session-1")
 
-        registration.openApp("shopping", "granite://shopping")
+        registration.openApp("example", "granite://example")
         assertTrue(registration.setVisible(true))
         assertTrue(registration.closeApp())
         registration.close()
 
         assertEquals(
             listOf(
-                GraniteMicroFrontendEvent.OpenApp("session-1", "shopping", "granite://shopping"),
+                GraniteMicroFrontendEvent.OpenApp("session-1", "example", "granite://example"),
                 GraniteMicroFrontendEvent.SessionVisibilityChanged("session-1", true),
                 GraniteMicroFrontendEvent.CloseApp("session-1"),
             ),
@@ -38,11 +38,11 @@ class GraniteMicroFrontendSessionStoreTest {
         val store = GraniteMicroFrontendSessionStore(events::add)
         val registration = store.registerSession("session-1")
 
-        assertTrue(registration.openApp("shopping", "granite://shopping"))
-        assertFalse(registration.openApp("shopping", "granite://shopping"))
+        assertTrue(registration.openApp("example", "granite://example"))
+        assertFalse(registration.openApp("example", "granite://example"))
 
         assertEquals(
-            listOf(GraniteMicroFrontendEvent.OpenApp("session-1", "shopping", "granite://shopping")),
+            listOf(GraniteMicroFrontendEvent.OpenApp("session-1", "example", "granite://example")),
             events,
         )
     }
@@ -53,12 +53,12 @@ class GraniteMicroFrontendSessionStoreTest {
         val store = GraniteMicroFrontendSessionStore(events::add)
         val registration = store.registerSession("session-1")
 
-        assertTrue(registration.openApp("shopping", "granite://shopping", isVisible = true))
+        assertTrue(registration.openApp("example", "granite://example", isVisible = true))
         assertTrue(registration.setVisible(true))
 
         assertEquals(
             listOf(
-                GraniteMicroFrontendEvent.OpenApp("session-1", "shopping", "granite://shopping", isVisible = true),
+                GraniteMicroFrontendEvent.OpenApp("session-1", "example", "granite://example", isVisible = true),
                 GraniteMicroFrontendEvent.SessionVisibilityChanged("session-1", true),
             ),
             events,
@@ -71,7 +71,7 @@ class GraniteMicroFrontendSessionStoreTest {
         val store = GraniteMicroFrontendSessionStore(events::add)
         val registration = store.registerSession("session-1")
 
-        assertTrue(registration.openApp("shopping", "granite://shopping", isVisible = true))
+        assertTrue(registration.openApp("example", "granite://example", isVisible = true))
         assertTrue(registration.setVisible(false))
 
         assertEquals(GraniteMicroFrontendEvent.SessionVisibilityChanged("session-1", false), events.last())
@@ -83,10 +83,10 @@ class GraniteMicroFrontendSessionStoreTest {
         val store = GraniteMicroFrontendSessionStore(events::add)
         val registration = store.registerSession("session-1")
 
-        assertTrue(registration.openApp("shopping", "granite://shopping"))
+        assertTrue(registration.openApp("example", "granite://example"))
         assertFalse(registration.setVisible(false))
 
-        assertEquals(listOf(GraniteMicroFrontendEvent.OpenApp("session-1", "shopping", "granite://shopping")), events)
+        assertEquals(listOf(GraniteMicroFrontendEvent.OpenApp("session-1", "example", "granite://example")), events)
     }
 
     @Test
@@ -95,7 +95,7 @@ class GraniteMicroFrontendSessionStoreTest {
         val store = GraniteMicroFrontendSessionStore(events::add)
         val registration = store.registerSession("session-1")
 
-        assertTrue(registration.openApp("shopping", "granite://shopping"))
+        assertTrue(registration.openApp("example", "granite://example"))
         assertTrue(registration.setVisible(true))
         assertFalse(registration.setVisible(true))
         assertTrue(registration.setVisible(false))
@@ -103,7 +103,7 @@ class GraniteMicroFrontendSessionStoreTest {
 
         assertEquals(
             listOf(
-                GraniteMicroFrontendEvent.OpenApp("session-1", "shopping", "granite://shopping"),
+                GraniteMicroFrontendEvent.OpenApp("session-1", "example", "granite://example"),
                 GraniteMicroFrontendEvent.SessionVisibilityChanged("session-1", true),
                 GraniteMicroFrontendEvent.SessionVisibilityChanged("session-1", false),
             ),
@@ -118,7 +118,7 @@ class GraniteMicroFrontendSessionStoreTest {
         val first = store.registerSession("session-1")
         val second = store.registerSession("session-2")
 
-        assertTrue(first.openApp("shopping", "granite://shopping"))
+        assertTrue(first.openApp("example", "granite://example"))
         assertTrue(second.openApp("payment", "granite://payment"))
         assertTrue(first.setVisible(true))
         assertTrue(second.setVisible(true))
@@ -127,7 +127,7 @@ class GraniteMicroFrontendSessionStoreTest {
 
         assertEquals(
             listOf(
-                GraniteMicroFrontendEvent.OpenApp("session-1", "shopping", "granite://shopping"),
+                GraniteMicroFrontendEvent.OpenApp("session-1", "example", "granite://example"),
                 GraniteMicroFrontendEvent.OpenApp("session-2", "payment", "granite://payment"),
                 GraniteMicroFrontendEvent.SessionVisibilityChanged("session-1", true),
                 GraniteMicroFrontendEvent.SessionVisibilityChanged("session-2", true),
@@ -155,7 +155,7 @@ class GraniteMicroFrontendSessionStoreTest {
         val closeCompleted = CountDownLatch(1)
 
         val openThread = thread {
-            openResult.set(registration.openApp("shopping", "granite://shopping"))
+            openResult.set(registration.openApp("example", "granite://example"))
         }
         assertTrue(openDeliveryStarted.await(5, TimeUnit.SECONDS))
         val closeThread = thread {
@@ -180,7 +180,7 @@ class GraniteMicroFrontendSessionStoreTest {
         assertTrue(closeResult.get())
         assertEquals(
             listOf(
-                GraniteMicroFrontendEvent.OpenApp("session-1", "shopping", "granite://shopping"),
+                GraniteMicroFrontendEvent.OpenApp("session-1", "example", "granite://example"),
                 GraniteMicroFrontendEvent.CloseApp("session-1"),
             ),
             events,
@@ -194,14 +194,14 @@ class GraniteMicroFrontendSessionStoreTest {
         val registration = store.registerSession("session-1")
 
         assertFalse(registration.setVisible(true))
-        assertTrue(registration.openApp("shopping", "granite://shopping"))
+        assertTrue(registration.openApp("example", "granite://example"))
         assertTrue(registration.setVisible(true))
         assertTrue(registration.closeApp())
         assertFalse(registration.setVisible(false))
 
         assertEquals(
             listOf(
-                GraniteMicroFrontendEvent.OpenApp("session-1", "shopping", "granite://shopping"),
+                GraniteMicroFrontendEvent.OpenApp("session-1", "example", "granite://example"),
                 GraniteMicroFrontendEvent.SessionVisibilityChanged("session-1", true),
                 GraniteMicroFrontendEvent.CloseApp("session-1"),
             ),
@@ -216,14 +216,14 @@ class GraniteMicroFrontendSessionStoreTest {
         val registration = store.registerSession("session-1")
 
         assertFalse(registration.closeApp())
-        assertTrue(registration.openApp("shopping", "granite://shopping"))
+        assertTrue(registration.openApp("example", "granite://example"))
         assertTrue(registration.closeApp())
         assertFalse(registration.closeApp())
         registration.close()
 
         assertEquals(
             listOf(
-                GraniteMicroFrontendEvent.OpenApp("session-1", "shopping", "granite://shopping"),
+                GraniteMicroFrontendEvent.OpenApp("session-1", "example", "granite://example"),
                 GraniteMicroFrontendEvent.CloseApp("session-1"),
             ),
             events,

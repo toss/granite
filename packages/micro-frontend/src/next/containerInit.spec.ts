@@ -11,7 +11,7 @@ async function containerPlugin(options: Parameters<typeof microFrontend>[0]): Pr
 }
 
 async function wrap(code: string): Promise<string> {
-  const plugin = (await containerPlugin({ appName: 'shopping', exposes: { './App': './src/App.tsx' } }))!;
+  const plugin = (await containerPlugin({ appName: 'example', exposes: { './App': './src/App.tsx' } }))!;
   if (typeof plugin.renderChunk !== 'function') {
     throw new Error('Missing renderChunk');
   }
@@ -22,7 +22,7 @@ async function wrap(code: string): Promise<string> {
 }
 
 async function sharedStub(name: string): Promise<string> {
-  const plugins = await flattenPluginOption(microFrontend({ appName: 'shopping', shared: { [name]: {} } }));
+  const plugins = await flattenPluginOption(microFrontend({ appName: 'example', shared: { [name]: {} } }));
   const shared = plugins.find((plugin) => plugin.name === 'granite:micro-frontend:shared-modules') as Plugin;
   const load = shared.load as { handler(id: string): string };
   return load.handler(`\0granite:shared:${name}`);
@@ -36,7 +36,7 @@ function run(code: string, context: Context): Context {
 
 describe('container init (microFrontend plugin)', () => {
   it('is on for remote bundles and off for the host', async () => {
-    expect(await containerPlugin({ appName: 'shopping', exposes: { './App': './src/App.tsx' } })).toBeDefined();
+    expect(await containerPlugin({ appName: 'example', exposes: { './App': './src/App.tsx' } })).toBeDefined();
     expect(await containerPlugin({ appName: 'shared', shared: { react: { eager: true } } })).toBeUndefined();
   });
 
@@ -59,8 +59,8 @@ describe('container init (microFrontend plugin)', () => {
     });
     expect(context).not.toHaveProperty('ran');
     const body = context.__GRANITE_DEFERRED_EVAL__ as (evaluation: unknown) => void;
-    body({ evalId: 'e1', sourceUrl: 'shopping.hbc' });
-    expect(calls).toEqual([{ instanceId: 'e1', sourceUrl: 'shopping.hbc', appName: 'shopping' }]);
+    body({ evalId: 'e1', sourceUrl: 'example.hbc' });
+    expect(calls).toEqual([{ instanceId: 'e1', sourceUrl: 'example.hbc', appName: 'example' }]);
     expect(context.ran).toBe(scope);
   });
 
@@ -105,22 +105,22 @@ describe('container init (microFrontend plugin)', () => {
       }
     );
     // Native calls the first evaluation with `{ sourceUrl }` only; the host runtime issues its evalId.
-    (context.__GRANITE_DEFERRED_EVAL__ as (evaluation: unknown) => void)({ sourceUrl: 'shopping.hbc' });
+    (context.__GRANITE_DEFERRED_EVAL__ as (evaluation: unknown) => void)({ sourceUrl: 'example.hbc' });
     expect(definitions).toHaveLength(1);
     expect(definitions[0]!.container).toEqual({
       instanceId: undefined,
-      sourceUrl: 'shopping.hbc',
-      appName: 'shopping',
+      sourceUrl: 'example.hbc',
+      appName: 'example',
     });
     expect(context.runs).toBe(1);
 
     // The host runs the definition again for another instance: the modules run again with the instance's identity.
-    definitions[0]!.run({ instanceId: 'shopping@2', sourceUrl: 'shopping.hbc', instanceOf: 'shopping@1' });
+    definitions[0]!.run({ instanceId: 'example@2', sourceUrl: 'example.hbc', instanceOf: 'example@1' });
     expect(definitions).toHaveLength(1);
     expect(context.runs).toBe(2);
     expect(inits).toEqual([
-      { instanceId: undefined, sourceUrl: 'shopping.hbc', appName: 'shopping' },
-      { instanceId: 'shopping@2', sourceUrl: 'shopping.hbc', appName: 'shopping' },
+      { instanceId: undefined, sourceUrl: 'example.hbc', appName: 'example' },
+      { instanceId: 'example@2', sourceUrl: 'example.hbc', appName: 'example' },
     ]);
   });
 
