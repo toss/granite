@@ -14,7 +14,7 @@ import type { MicroFrontendBundle } from '../types';
  *
  * An instance id names one copy for routing. It is not a security boundary.
  */
-export interface MicroFrontendInstanceIdInfo {
+export interface MicroFrontendInstanceIdInfo<TBundle extends MicroFrontendBundle = MicroFrontendBundle> {
   readonly appName: string;
   /** 1, 2, 3… per app, in the order this runtime issues ids. */
   readonly sequence: number;
@@ -23,10 +23,12 @@ export interface MicroFrontendInstanceIdInfo {
    * instance made from that definition gets the same bundle). Undefined when the app was evaluated without the
    * adapter (`runtime.evaluateScript`).
    */
-  readonly bundle?: MicroFrontendBundle;
+  readonly bundle?: TBundle;
 }
 
-export type FormatInstanceId = (info: MicroFrontendInstanceIdInfo) => string;
+export type FormatInstanceId<TBundle extends MicroFrontendBundle = MicroFrontendBundle> = (
+  info: MicroFrontendInstanceIdInfo<TBundle>
+) => string;
 
 const defaultFormat: FormatInstanceId = ({ appName, sequence }) => `${appName}@${sequence}`;
 let format: FormatInstanceId = defaultFormat;

@@ -7,8 +7,10 @@ import type {
   usePendingHostComponentController,
 } from './host';
 import {
+  createMicroFrontendRuntime,
   hidePendingHostComponent,
   PortalInitialContentView,
+  type MicroFrontendAdapter,
   type MicroFrontendRuntimeApi,
   type MicroFrontendSessionState,
   type PortalInitialContentViewProps,
@@ -54,3 +56,18 @@ createElement(PortalInitialContentView, { initialContentKey: 'custom-session' })
 createElement(PortalInitialContentView, { initialContentRevision: 1 });
 // @ts-expect-error The boundary must remain in the native hierarchy.
 createElement(PortalInitialContentView, { collapsable: true });
+
+// formatInstanceId receives what the adapter's loadBundle returns, without a cast.
+interface DeploymentBundle {
+  readonly filePath: string;
+  readonly deploymentId?: string | null;
+}
+export function inferBundleTypeFromAdapter(adapter: MicroFrontendAdapter<DeploymentBundle>) {
+  return createMicroFrontendRuntime({
+    adapter,
+    formatInstanceId: ({ appName, sequence, bundle }) => {
+      expectTypeOf(bundle).toEqualTypeOf<DeploymentBundle | undefined>();
+      return `${appName}@${bundle?.deploymentId ?? 'local'}@${sequence}`;
+    },
+  });
+}
