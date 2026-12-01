@@ -1,5 +1,11 @@
 # @granite-js/plugin-router
 
+## 3.2.1
+
+### Patch Changes
+
+- @granite-js/plugin-core@3.2.1
+
 ## 3.2.0
 
 ### Patch Changes

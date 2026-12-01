@@ -1,5 +1,7 @@
 # @granite-js/brownfield-module
 
+## 3.2.1
+
 ## 3.2.0
 
 ## 3.1.0

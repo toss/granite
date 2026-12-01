@@ -1,7 +1,7 @@
 {
   "name": "@granite-js/plugin-hermes",
   "type": "module",
-  "version": "3.2.0",
+  "version": "3.2.1",
   "description": "Hermes compilation plugin for Granite",
   "scripts": {
     "prepack": "yarn build",
