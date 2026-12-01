@@ -1,5 +1,18 @@
 # @granite-js/react-native
 
+## 3.2.1
+
+### Patch Changes
+
+- @granite-js/blur-view@3.2.1
+- @granite-js/brownfield-module@3.2.1
+- @granite-js/cli@3.2.1
+- @granite-js/config@3.2.1
+- @granite-js/jest@3.2.1
+- @granite-js/mpack@3.2.1
+- @granite-js/style-utils@3.2.1
+- @granite-js/video@3.2.1
+
 ## 3.2.0
 
 ### Patch Changes

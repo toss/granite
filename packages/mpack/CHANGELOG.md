@@ -1,5 +1,13 @@
 # @granite-js/mpack
 
+## 3.2.1
+
+### Patch Changes
+
+- @granite-js/config@3.2.1
+- @granite-js/plugin-core@3.2.1
+- @granite-js/utils@3.2.1
+
 ## 3.2.0
 
 ### Patch Changes
