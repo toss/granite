@@ -44,7 +44,7 @@ function evaluate(appName: string, body: ReturnType<typeof bundleBody>, nativeEv
 
 afterEach(() => {
   resetInstanceIds();
-  for (const appName of ['shopping', 'bare']) {
+  for (const appName of ['example', 'bare']) {
     removeContainerDefinition(appName);
     const context = getMicroFrontendGlobalContext();
     Reflect.deleteProperty(context.__CONTAINERS__, appName);
@@ -56,46 +56,46 @@ afterEach(() => {
 describe('container instances', () => {
   it('runs the definition again for a new instance with its own instanceId and module state', () => {
     const log: string[] = [];
-    evaluate('shopping', bundleBody('shopping', log));
-    const first = getMicroFrontendGlobalContext().__CONTAINERS__.shopping;
+    evaluate('example', bundleBody('example', log));
+    const first = getMicroFrontendGlobalContext().__CONTAINERS__.example;
 
-    const a = createContainerInstance('shopping');
-    const b = createContainerInstance('shopping');
+    const a = createContainerInstance('example');
+    const b = createContainerInstance('example');
 
-    expect(getContainerDefinition('shopping')?.instanceId).toBe('shopping@1');
-    expect(log).toEqual(['native', 'shopping@2', 'shopping@3']);
-    expect([a.instanceId, b.instanceId]).toEqual(['shopping@2', 'shopping@3']);
-    expect(a.instanceOf).toBe('shopping@1');
+    expect(getContainerDefinition('example')?.instanceId).toBe('example@1');
+    expect(log).toEqual(['native', 'example@2', 'example@3']);
+    expect([a.instanceId, b.instanceId]).toEqual(['example@2', 'example@3']);
+    expect(a.instanceOf).toBe('example@1');
     expect(a.container.exposedModules['./App']).not.toBe(b.container.exposedModules['./App']);
     // The app's own container keeps its slot: importApp still returns the first instance.
-    expect(getMicroFrontendGlobalContext().__CONTAINERS__.shopping).toBe(first);
+    expect(getMicroFrontendGlobalContext().__CONTAINERS__.example).toBe(first);
     expect(getMicroFrontendGlobalContext().__INSTANCES__).toHaveLength(1);
   });
 
   it('leaves the registry as it was when an instance run throws', () => {
     let failing = false;
-    evaluate('shopping', bundleBody('shopping', [], { fail: () => failing }));
-    const first = getMicroFrontendGlobalContext().__CONTAINERS__.shopping;
+    evaluate('example', bundleBody('example', [], { fail: () => failing }));
+    const first = getMicroFrontendGlobalContext().__CONTAINERS__.example;
 
     failing = true;
-    expect(() => createContainerInstance('shopping')).toThrow('module threw');
+    expect(() => createContainerInstance('example')).toThrow('module threw');
     failing = false;
 
-    expect(getMicroFrontendGlobalContext().__CONTAINERS__.shopping).toBe(first);
+    expect(getMicroFrontendGlobalContext().__CONTAINERS__.example).toBe(first);
     expect(getMicroFrontendGlobalContext().__INSTANCES__).toHaveLength(1);
-    // The failed run used shopping@2; numbers are never reused.
-    expect(createContainerInstance('shopping').instanceId).toBe('shopping@3');
+    // The failed run used example@2; numbers are never reused.
+    expect(createContainerInstance('example').instanceId).toBe('example@3');
   });
 
   it('uses the newest definition of the app', () => {
     const log: string[] = [];
-    evaluate('shopping', bundleBody('shopping', log));
-    Reflect.deleteProperty(getMicroFrontendGlobalContext().__CONTAINERS__, 'shopping');
-    Reflect.deleteProperty(getMicroFrontendGlobalContext().__INSTANCES__, 'shopping');
-    evaluate('shopping', bundleBody('shopping', log));
+    evaluate('example', bundleBody('example', log));
+    Reflect.deleteProperty(getMicroFrontendGlobalContext().__CONTAINERS__, 'example');
+    Reflect.deleteProperty(getMicroFrontendGlobalContext().__INSTANCES__, 'example');
+    evaluate('example', bundleBody('example', log));
 
-    expect(getContainerDefinition('shopping')?.instanceId).toBe('shopping@2');
-    expect(createContainerInstance('shopping')).toMatchObject({ instanceId: 'shopping@3', instanceOf: 'shopping@2' });
+    expect(getContainerDefinition('example')?.instanceId).toBe('example@2');
+    expect(createContainerInstance('example')).toMatchObject({ instanceId: 'example@3', instanceOf: 'example@2' });
   });
 
   it('fails for an app without a definition', () => {
@@ -103,18 +103,18 @@ describe('container instances', () => {
   });
 
   it('numbers instanceIds per app, and ignores the id an older native evaluator passes', () => {
-    evaluate('shopping', bundleBody('shopping', []), '95299355399413-1');
+    evaluate('example', bundleBody('example', []), '95299355399413-1');
     evaluate('bare', bundleBody('bare', []), '95299355399413-2');
 
-    expect(getContainerDefinition('shopping')?.instanceId).toBe('shopping@1');
+    expect(getContainerDefinition('example')?.instanceId).toBe('example@1');
     expect(getContainerDefinition('bare')?.instanceId).toBe('bare@1');
-    expect(createContainerInstance('shopping').instanceId).toBe('shopping@2');
+    expect(createContainerInstance('example').instanceId).toBe('example@2');
     expect(createContainerInstance('bare').instanceId).toBe('bare@2');
   });
 
   it('ignores definitions without an app name or body', () => {
     defineContainer({ instanceId: 'e1' }, () => undefined);
-    defineContainer({ appName: 'shopping' }, undefined);
-    expect(getContainerDefinition('shopping')).toBeUndefined();
+    defineContainer({ appName: 'example' }, undefined);
+    expect(getContainerDefinition('example')).toBeUndefined();
   });
 });

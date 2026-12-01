@@ -1,7 +1,7 @@
 import type { MicroFrontendBundle } from '../types';
 
 /**
- * Instance ids: `<appName>@<n>` by default, numbered per app by this runtime, e.g. `shopping@1`, `shopping@2`. The
+ * Instance ids: `<appName>@<n>` by default, numbered per app by this runtime, e.g. `example@1`, `example@2`. The
  * host can format them itself (`createMicroFrontendRuntime({ formatInstanceId })`), for example to add what its
  * bundle loader reported about the bundle (a deployment id). Every id must be unique in the runtime; a formatted id
  * that is not falls back to the default.

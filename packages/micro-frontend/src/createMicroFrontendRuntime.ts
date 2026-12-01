@@ -14,14 +14,7 @@ export interface CreateMicroFrontendRuntimeOptions {
   readonly onPreloadError?: (error: unknown) => void;
   readonly hooks?: MicroFrontendRuntimeHooks;
   /**
-   * Give each session its own app instance: `importApp(request, { sessionId })` returns the module from the instance
-   * that belongs to that session, and a native preload leaves one instance no session has used yet. An instance
-   * never goes to another session, also after its session closed. A function is read on each import and preload,
-   * so the host can decide on first use. Default: false (every session gets the app's only instance).
-   */
-  readonly instancePerSession?: boolean | (() => boolean);
-  /**
-   * Formats each app instance's id. Default: `<appName>@<sequence>` (`shopping@1`). `bundle` is what the adapter's
+   * Formats each app instance's id. Default: `<appName>@<sequence>` (`example@1`). `bundle` is what the adapter's
    * `loadBundle` returned for the evaluation that defined the instance's container, so a host can add what its loader
    * knows (for example a deployment id). Every id must be unique in the runtime.
    */
@@ -45,10 +38,6 @@ export function createMicroFrontendRuntime(options: CreateMicroFrontendRuntimeOp
     nativeRuntime: NativeGraniteMicroFrontendRuntime,
     onLifecycleEvent: options.onLifecycleEvent,
     onPreloadError: options.onPreloadError ?? (() => undefined),
-    instancePerSession:
-      typeof options.instancePerSession === 'function'
-        ? options.instancePerSession
-        : () => options.instancePerSession === true,
     parseEvent: parseNativeRuntimeEvent,
     registry: microFrontendModuleRegistry,
     removePendingHostComponentRoutes,

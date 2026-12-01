@@ -9,7 +9,7 @@ import type { AppContainer } from './registry';
  * A session takes a copy of its app that no session has used yet (for example one a preload made), or a new
  * instance, and keeps it for the copy's lifetime: a copy never goes to another session, also after its session
  * closed. So late work of a closed screen cannot reach a later screen, and every screen starts with its own module
- * state. A copy with no owner yet acts for the host.
+ * state. A copy that no session has taken yet has no `sessionId`.
  */
 export interface AppCopy {
   readonly instanceId: string;
@@ -17,15 +17,15 @@ export interface AppCopy {
   readonly sourceUrl?: string;
   /** Creation order, across apps. */
   readonly order: number;
-  /** The session this copy belongs to. Set once, never changed. */
-  owner?: string;
+  /** The `sessionId` of the session this copy (`instanceId`) is bound to. Set once, never changed. */
+  sessionId?: string;
   /** Set when the copy's modules have run and registered the container. */
   container?: AppContainer;
 }
 
 const copies = new Map<string, AppCopy>();
 /** The session that waits for the copy of an app that initializes now. Its copy belongs to it from the start. */
-const pendingOwners = new Map<string, string>();
+const pendingSessionIds = new Map<string, string>();
 let createdCopies = 0;
 
 /** `initContainer`: a copy's modules are about to run. */
@@ -33,15 +33,15 @@ export function recordCopy(instanceId: string, appName: string, sourceUrl: strin
   if (copies.has(instanceId)) {
     return;
   }
-  const owner = pendingOwners.get(appName);
-  pendingOwners.delete(appName);
+  const sessionId = pendingSessionIds.get(appName);
+  pendingSessionIds.delete(appName);
   createdCopies += 1;
-  copies.set(instanceId, { instanceId, appName, sourceUrl, order: createdCopies, owner });
+  copies.set(instanceId, { instanceId, appName, sourceUrl, order: createdCopies, sessionId });
 }
 
-/** The session the copy belongs to, or undefined while no session has taken it (it acts for the host). */
-export function ownerOf(instanceId: string): string | undefined {
-  return copies.get(instanceId)?.owner;
+/** The `sessionId` the copy `instanceId` is bound to, or undefined while no session has taken it. */
+export function sessionIdOf(instanceId: string): string | undefined {
+  return copies.get(instanceId)?.sessionId;
 }
 
 export function attachContainer(instanceId: string, container: AppContainer): void {
@@ -60,34 +60,34 @@ export function hasCopies(appName: string): boolean {
 }
 
 /** Runs `run` while `sessionId` waits for a copy of the app, so the copy that initializes meanwhile is its own. */
-export async function withPendingOwner<T>(appName: string, sessionId: string, run: () => Promise<T>): Promise<T> {
-  pendingOwners.set(appName, sessionId);
+export async function withPendingSession<T>(appName: string, sessionId: string, run: () => Promise<T>): Promise<T> {
+  pendingSessionIds.set(appName, sessionId);
   try {
     return await run();
   } finally {
-    if (pendingOwners.get(appName) === sessionId) {
-      pendingOwners.delete(appName);
+    if (pendingSessionIds.get(appName) === sessionId) {
+      pendingSessionIds.delete(appName);
     }
   }
 }
 
-export function withPendingOwnerSync<T>(appName: string, sessionId: string | undefined, run: () => T): T {
+export function withPendingSessionSync<T>(appName: string, sessionId: string | undefined, run: () => T): T {
   if (sessionId == null) {
     return run();
   }
-  pendingOwners.set(appName, sessionId);
+  pendingSessionIds.set(appName, sessionId);
   try {
     return run();
   } finally {
-    if (pendingOwners.get(appName) === sessionId) {
-      pendingOwners.delete(appName);
+    if (pendingSessionIds.get(appName) === sessionId) {
+      pendingSessionIds.delete(appName);
     }
   }
 }
 
-export function findOwnedCopy(appName: string, sessionId: string): AppCopy | undefined {
+export function findSessionCopy(appName: string, sessionId: string): AppCopy | undefined {
   return [...copies.values()].find(
-    (copy) => copy.appName === appName && copy.owner === sessionId && copy.container != null
+    (copy) => copy.appName === appName && copy.sessionId === sessionId && copy.container != null
   );
 }
 
@@ -99,20 +99,20 @@ export function findUnusedCopy(appName: string): AppCopy | undefined {
   const ready = [...copies.values()].filter((copy) => copy.appName === appName && copy.container != null);
   const newestSource = [...ready].sort((a, b) => b.order - a.order)[0]?.sourceUrl;
   return ready
-    .filter((copy) => copy.owner == null && copy.sourceUrl === newestSource)
+    .filter((copy) => copy.sessionId == null && copy.sourceUrl === newestSource)
     .sort((a, b) => a.order - b.order)[0];
 }
 
-export function assignOwner(copy: AppCopy, sessionId: string): void {
-  if (copy.owner != null && copy.owner !== sessionId) {
-    throw new Error(`Copy ${copy.instanceId} already belongs to session ${copy.owner}`);
+export function bindSession(copy: AppCopy, sessionId: string): void {
+  if (copy.sessionId != null && copy.sessionId !== sessionId) {
+    throw new Error(`Copy ${copy.instanceId} already belongs to session ${copy.sessionId}`);
   }
-  copy.owner = sessionId;
+  copy.sessionId = sessionId;
 }
 
 /** Test helper: forgets every copy. */
 export function resetAppCopies(): void {
   copies.clear();
-  pendingOwners.clear();
+  pendingSessionIds.clear();
   createdCopies = 0;
 }

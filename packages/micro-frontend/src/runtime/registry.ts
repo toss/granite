@@ -1,12 +1,12 @@
 import type { AppRequest } from '../types';
 import {
-  assignOwner,
+  bindSession,
   attachContainer,
-  findOwnedCopy,
+  findSessionCopy,
   findUnusedCopy,
   getCopy,
   hasCopies,
-  withPendingOwnerSync,
+  withPendingSessionSync,
 } from './appInstances';
 import { createContainerInstance, getContainerDefinition, removeContainerDefinition } from './containerInstances';
 import { createContainer, exposeModule, getContainer, getExposedModule, removeContainer } from './containerRegistry';
@@ -134,10 +134,10 @@ export function importSessionModule<TModule>(
   if (getContainerDefinition(appName) == null || !hasCopies(appName) || !session.isOpen()) {
     return importModule<TModule>(request);
   }
-  let copy = findOwnedCopy(appName, session.sessionId) ?? findUnusedCopy(appName);
+  let copy = findSessionCopy(appName, session.sessionId) ?? findUnusedCopy(appName);
   if (copy == null) {
     // The new instance belongs to the session from its first module on (its init runs with the owner set).
-    const instance = withPendingOwnerSync(appName, session.sessionId, () => createContainerInstance(appName));
+    const instance = withPendingSessionSync(appName, session.sessionId, () => createContainerInstance(appName));
     attachContainer(instance.instanceId, instance.container);
     copy = getCopy(instance.instanceId);
   }
@@ -145,7 +145,7 @@ export function importSessionModule<TModule>(
   if (copy == null || container == null) {
     throw new ExposedModuleNotFoundError(appName, exposedModule);
   }
-  assignOwner(copy, session.sessionId);
+  bindSession(copy, session.sessionId);
   const module = getExposedModule(container, exposedModule);
   if (module == null) {
     throw new ExposedModuleNotFoundError(appName, exposedModule);

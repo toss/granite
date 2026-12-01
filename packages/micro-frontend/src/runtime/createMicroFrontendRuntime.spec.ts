@@ -29,7 +29,7 @@ function CartPendingComponent() {
   return null;
 }
 
-function createRuntimeFixture(options: { instancePerSession?: boolean } = {}) {
+function createRuntimeFixture() {
   const listeners = new Set<(event: NativeMicroFrontendRuntimeEvent) => void>();
   const adapter = {
     loadBundle: vi.fn(async ({ appName }: { readonly appName: string }) => ({
@@ -49,7 +49,6 @@ function createRuntimeFixture(options: { instancePerSession?: boolean } = {}) {
     adapter,
     nativeRuntime,
     onPreloadError,
-    instancePerSession: () => options.instancePerSession === true,
     registry: microFrontendModuleRegistry,
     removePendingHostComponentRoutes,
     parseEvent: parseNativeRuntimeEvent,
@@ -70,7 +69,7 @@ function createRuntimeFixture(options: { instancePerSession?: boolean } = {}) {
  * A cart bundle built with containerInit(), evaluated by native: the wrapper defines the container on the first
  * evaluation and initializes every instance. Each instance's App answers its instanceId.
  */
-function createCartBundleFixture(options: { instancePerSession: boolean }) {
+function createCartBundleFixture() {
   resetInstanceIds();
   resetAppCopies();
   removeContainerDefinition('cart');
@@ -89,7 +88,7 @@ function createCartBundleFixture(options: { instancePerSession: boolean }) {
     const instanceId = initializing?.instanceId;
     exposeModule(createContainer('cart'), './App', { default: () => instanceId ?? 'none' });
   };
-  const fixture = createRuntimeFixture(options);
+  const fixture = createRuntimeFixture();
   vi.mocked(fixture.nativeRuntime.evaluateScript).mockImplementation(async () => body({}));
   return { ...fixture, containers };
 }
@@ -126,9 +125,9 @@ describe('createMicroFrontendRuntimeWithDependencies', () => {
     });
   });
 
-  it('gives each session its own app instance with instancePerSession, and never hands one to another session', async () => {
+  it('gives each session its own app instance, and never hands one to another session', async () => {
     // Given: native evaluates the cart bundle once; the wrapper defines its container and initializes each instance.
-    const fixture = createCartBundleFixture({ instancePerSession: true });
+    const fixture = createCartBundleFixture();
     const open = (sessionId: string) =>
       fixture.emit({ name: 'openApp', params: { appName: 'cart', scheme: 'granite://cart', sessionId } });
     fixture.runtime.onEvent(() => undefined);
@@ -148,7 +147,7 @@ describe('createMicroFrontendRuntimeWithDependencies', () => {
 
     // A native preload leaves one instance no session has used yet, and the next session takes it.
     fixture.emit({ name: 'preloadApp', params: { appName: 'cart' } });
-    await vi.waitFor(() => expect(fixture.containers.get('cart@3')?.owner()).toBeUndefined());
+    await vi.waitFor(() => expect(fixture.containers.get('cart@3')?.getSessionId()).toBeUndefined());
     expect(fixture.containers.has('cart@3')).toBe(true);
     fixture.emit({ name: 'preloadApp', params: { appName: 'cart' } });
     open('s3');
@@ -159,14 +158,14 @@ describe('createMicroFrontendRuntimeWithDependencies', () => {
     fixture.emit({ name: 'closeApp', params: { appName: 'cart', sessionId: 's2' } });
     open('s4');
     expect((await fixture.runtime.importApp<AppModule>('cart/App', { sessionId: 's4' })).default()).toBe('cart@4');
-    expect(fixture.containers.get('cart@2')?.owner()).toBe('s2');
+    expect(fixture.containers.get('cart@2')?.getSessionId()).toBe('s2');
 
     // Without a session, importApp returns the app's first instance.
     expect(await fixture.runtime.importApp<AppModule>('cart/App')).toBe(s1);
   });
 
   it('formats instance ids with what the adapter returned for the defining evaluation', async () => {
-    const fixture = createCartBundleFixture({ instancePerSession: true });
+    const fixture = createCartBundleFixture();
     setInstanceIdFormat(({ appName, sequence, bundle }) => {
       const deploymentId = (bundle as { deploymentId?: string } | undefined)?.deploymentId ?? 'none';
       return `${appName}@${deploymentId}@${sequence}`;
@@ -186,7 +185,7 @@ describe('createMicroFrontendRuntimeWithDependencies', () => {
   });
 
   it('falls back to the default id when the formatted one is not new', async () => {
-    const fixture = createCartBundleFixture({ instancePerSession: true });
+    const fixture = createCartBundleFixture();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     setInstanceIdFormat(({ appName }) => appName);
     fixture.runtime.onEvent(() => undefined);
@@ -202,7 +201,7 @@ describe('createMicroFrontendRuntimeWithDependencies', () => {
   });
 
   it('falls back to the default id when the formatter throws or the adapter reports no deployment', async () => {
-    const fixture = createCartBundleFixture({ instancePerSession: true });
+    const fixture = createCartBundleFixture();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     setInstanceIdFormat(({ appName, sequence, bundle }) => {
       const deploymentId = (bundle as { deploymentId?: string } | undefined)?.deploymentId;
@@ -223,15 +222,12 @@ describe('createMicroFrontendRuntimeWithDependencies', () => {
     warn.mockRestore();
   });
 
-  it('gives every session the first instance without instancePerSession', async () => {
-    const fixture = createCartBundleFixture({ instancePerSession: false });
-    fixture.runtime.onEvent(() => undefined);
-    fixture.emit({ name: 'openApp', params: { appName: 'cart', scheme: 'granite://cart', sessionId: 's1' } });
-    fixture.emit({ name: 'preloadApp', params: { appName: 'cart' } });
+  it('gives an import without a session id the first instance, bound to no session', async () => {
+    const fixture = createCartBundleFixture();
 
-    const module = await fixture.runtime.importApp<AppModule>('cart/App', { sessionId: 's1' });
+    const module = await fixture.runtime.importApp<AppModule>('cart/App');
     expect(module.default()).toBe('cart@1');
-    expect(fixture.containers.get('cart@1')?.owner()).toBeUndefined();
+    expect(fixture.containers.get('cart@1')?.getSessionId()).toBeUndefined();
     expect(fixture.containers.size).toBe(1);
   });
 

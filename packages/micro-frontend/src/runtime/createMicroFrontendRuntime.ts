@@ -10,7 +10,7 @@ import type {
   MicroFrontendSessionEvent,
   MicroFrontendSessionState,
 } from '../types';
-import { withPendingOwner } from './appInstances';
+import { withPendingSession } from './appInstances';
 import { AppContainerNotFoundError, InvalidAppNameError } from './errors';
 import { getMicroFrontendGlobalContext } from './globalContext';
 import { setEvaluatingBundle } from './instanceIds';
@@ -57,8 +57,6 @@ export interface CreateMicroFrontendRuntimeDependencies {
   readonly adapter: MicroFrontendAdapter;
   readonly nativeRuntime: NativeMicroFrontendRuntime;
   readonly onPreloadError: (error: unknown) => void;
-  /** Whether each session gets its own app instance (see appInstances.ts). Read on each import and preload. */
-  readonly instancePerSession?: () => boolean;
   readonly onLifecycleEvent?: (event: MicroFrontendLifecycleEvent) => void;
   readonly registry: MicroFrontendModuleRegistry;
   readonly removePendingHostComponentRoutes: (appName: string) => void;
@@ -78,7 +76,6 @@ export function createMicroFrontendRuntimeWithDependencies(
   const sessionsAwaitingUnmount = new Set<string>();
   // Session imports run one at a time: a session waits for its instance while that instance initializes.
   let sessionImports: Promise<unknown> = Promise.resolve();
-  const isInstancePerSession = () => dependencies.instancePerSession?.() === true;
 
   function startEventDelivery() {
     if (nativeSubscription != null) {
@@ -90,11 +87,7 @@ export function createMicroFrontendRuntimeWithDependencies(
         case 'preloadApp': {
           const { appName } = parsedEvent.params;
           void preloadApp(appName)
-            .then(() => {
-              if (isInstancePerSession()) {
-                dependencies.registry.prepareUnusedInstance?.(appName);
-              }
-            })
+            .then(() => dependencies.registry.prepareUnusedInstance?.(appName))
             .catch(dependencies.onPreloadError);
           return;
         }
@@ -176,13 +169,13 @@ export function createMicroFrontendRuntimeWithDependencies(
       const { appName } = parseAppRequest(request);
       const sessionId = options?.sessionId;
       const importSessionModule = dependencies.registry.importSessionModule;
-      if (sessionId == null || importSessionModule == null || !isInstancePerSession()) {
+      if (sessionId == null || importSessionModule == null) {
         await preloadApp(appName);
         return dependencies.registry.importModule<TModule>(request);
       }
       const run = async (): Promise<TModule> => {
         // An evaluation that starts now belongs to this session from its first module on.
-        await withPendingOwner(appName, sessionId, () => preloadApp(appName));
+        await withPendingSession(appName, sessionId, () => preloadApp(appName));
         return importSessionModule<TModule>(request, {
           sessionId,
           isOpen: () => sessionStore.getSessions().some((session) => session.sessionId === sessionId),
