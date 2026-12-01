@@ -73,8 +73,9 @@ export type MicroFrontendLifecycleCallback = (event: MicroFrontendLifecycleEvent
 
 export interface MicroFrontendImportOptions {
   /**
-   * With `instancePerSession`, the module comes from the app instance that belongs to this session (Granite
-   * `sessionId`): the one the session took before, else one no session has used yet, else a new instance.
+   * The module comes from the app instance that belongs to this session (Granite `sessionId`): the one the session
+   * took before, else one no session has used yet, else a new instance. An instance never goes to another session,
+   * also after its session closed.
    */
   readonly sessionId?: string;
 }
@@ -82,7 +83,7 @@ export interface MicroFrontendImportOptions {
 export interface MicroFrontendRuntimeApi {
   readonly evaluateScript: (filePath: string) => Promise<void>;
   readonly preloadApp: (appName: string) => Promise<void>;
-  /** The module `request` names. Without `options.sessionId` (or without `instancePerSession`): the app's first instance. */
+  /** The module `request` names. Without `options.sessionId`: the app's first instance. */
   readonly importApp: <TModule>(request: AppRequest, options?: MicroFrontendImportOptions) => Promise<TModule>;
   /** Read the current snapshot without starting event delivery. */
   readonly getSessions: () => readonly MicroFrontendSessionState[];
