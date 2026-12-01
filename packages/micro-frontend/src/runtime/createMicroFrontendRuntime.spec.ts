@@ -147,7 +147,7 @@ describe('createMicroFrontendRuntimeWithDependencies', () => {
 
     // A native preload leaves one instance no session has used yet, and the next session takes it.
     fixture.emit({ name: 'preloadApp', params: { appName: 'cart' } });
-    await vi.waitFor(() => expect(fixture.containers.get('cart@3')?.owner()).toBeUndefined());
+    await vi.waitFor(() => expect(fixture.containers.get('cart@3')?.sessionId()).toBeUndefined());
     expect(fixture.containers.has('cart@3')).toBe(true);
     fixture.emit({ name: 'preloadApp', params: { appName: 'cart' } });
     open('s3');
@@ -158,7 +158,7 @@ describe('createMicroFrontendRuntimeWithDependencies', () => {
     fixture.emit({ name: 'closeApp', params: { appName: 'cart', sessionId: 's2' } });
     open('s4');
     expect((await fixture.runtime.importApp<AppModule>('cart/App', { sessionId: 's4' })).default()).toBe('cart@4');
-    expect(fixture.containers.get('cart@2')?.owner()).toBe('s2');
+    expect(fixture.containers.get('cart@2')?.sessionId()).toBe('s2');
 
     // Without a session, importApp returns the app's first instance.
     expect(await fixture.runtime.importApp<AppModule>('cart/App')).toBe(s1);
@@ -222,12 +222,12 @@ describe('createMicroFrontendRuntimeWithDependencies', () => {
     warn.mockRestore();
   });
 
-  it('gives an import without a session id the first instance, without an owner', async () => {
+  it('gives an import without a session id the first instance, bound to no session', async () => {
     const fixture = createCartBundleFixture();
 
     const module = await fixture.runtime.importApp<AppModule>('cart/App');
     expect(module.default()).toBe('cart@1');
-    expect(fixture.containers.get('cart@1')?.owner()).toBeUndefined();
+    expect(fixture.containers.get('cart@1')?.sessionId()).toBeUndefined();
     expect(fixture.containers.size).toBe(1);
   });
 

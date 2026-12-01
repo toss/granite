@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  assignOwner,
+  bindSession,
   attachContainer,
-  findOwnedCopy,
+  findSessionCopy,
   findUnusedCopy,
-  ownerOf,
+  sessionIdOf,
   recordCopy,
   resetAppCopies,
-  withPendingOwnerSync,
+  withPendingSessionSync,
 } from './appInstances';
 import type { AppContainer } from './registry';
 
@@ -24,11 +24,11 @@ afterEach(() => {
 
 describe('app instances', () => {
   it('gives an instance to the session that waited for it from its first module on', () => {
-    withPendingOwnerSync('shopping', 's1', () => recordCopy('shopping@1', 'shopping', 'v1'));
+    withPendingSessionSync('shopping', 's1', () => recordCopy('shopping@1', 'shopping', 'v1'));
     recordCopy('shopping@2', 'shopping', 'v1');
 
-    expect(ownerOf('shopping@1')).toBe('s1');
-    expect(ownerOf('shopping@2')).toBeUndefined();
+    expect(sessionIdOf('shopping@1')).toBe('s1');
+    expect(sessionIdOf('shopping@2')).toBeUndefined();
   });
 
   it('offers only unused instances of the newest bundle source, oldest first', () => {
@@ -37,17 +37,17 @@ describe('app instances', () => {
     ready('shopping@3', 'v2');
     expect(findUnusedCopy('shopping')?.instanceId).toBe('shopping@2');
 
-    assignOwner(findUnusedCopy('shopping')!, 's1');
+    bindSession(findUnusedCopy('shopping')!, 's1');
     expect(findUnusedCopy('shopping')?.instanceId).toBe('shopping@3');
-    expect(findOwnedCopy('shopping', 's1')?.instanceId).toBe('shopping@2');
+    expect(findSessionCopy('shopping', 's1')?.instanceId).toBe('shopping@2');
   });
 
   it('never hands an instance to another session, also after its session closed', () => {
     ready('shopping@1', 'v1');
     const copy = findUnusedCopy('shopping')!;
-    assignOwner(copy, 's1');
+    bindSession(copy, 's1');
 
-    expect(() => assignOwner(copy, 's2')).toThrow('already belongs to session s1');
+    expect(() => bindSession(copy, 's2')).toThrow('already belongs to session s1');
     expect(findUnusedCopy('shopping')).toBeUndefined();
   });
 

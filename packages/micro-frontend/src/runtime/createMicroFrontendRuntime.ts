@@ -10,7 +10,7 @@ import type {
   MicroFrontendSessionEvent,
   MicroFrontendSessionState,
 } from '../types';
-import { withPendingOwner } from './appInstances';
+import { withPendingSession } from './appInstances';
 import { AppContainerNotFoundError, InvalidAppNameError } from './errors';
 import { getMicroFrontendGlobalContext } from './globalContext';
 import { setEvaluatingBundle } from './instanceIds';
@@ -175,7 +175,7 @@ export function createMicroFrontendRuntimeWithDependencies(
       }
       const run = async (): Promise<TModule> => {
         // An evaluation that starts now belongs to this session from its first module on.
-        await withPendingOwner(appName, sessionId, () => preloadApp(appName));
+        await withPendingSession(appName, sessionId, () => preloadApp(appName));
         return importSessionModule<TModule>(request, {
           sessionId,
           isOpen: () => sessionStore.getSessions().some((session) => session.sessionId === sessionId),

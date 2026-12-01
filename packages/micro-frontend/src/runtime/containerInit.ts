@@ -1,4 +1,4 @@
-import { ownerOf, recordCopy } from './appInstances';
+import { sessionIdOf, recordCopy } from './appInstances';
 import { getMicroFrontendGlobalContext } from './globalContext';
 import { instanceIdForContainer } from './instanceIds';
 
@@ -12,10 +12,10 @@ export interface MicroFrontendContainer {
   readonly appName: string;
   readonly sourceUrl?: string;
   /**
-   * The session this instance belongs to, read at call time: undefined while no session has taken it (it acts for
-   * the host). Once set it never changes, also after the session closed (see appInstances.ts).
+   * The `sessionId` of the session this instance (`instanceId`) is bound to, read at call time: undefined while no
+   * session has taken it. Once set it never changes, also after the session closed (see appInstances.ts).
    */
-  readonly owner: () => string | undefined;
+  readonly sessionId: () => string | undefined;
 }
 
 /** Shared modules as one container sees them. `get` is called lazily, on the container's first use. */
@@ -72,7 +72,7 @@ function toContainer(value: unknown): MicroFrontendContainer | undefined {
   const instanceId = instanceIdForContainer(appName, Reflect.get(value, 'instanceId') ?? Reflect.get(value, 'evalId'));
   const source = typeof sourceUrl === 'string' ? sourceUrl : undefined;
   recordCopy(instanceId, appName, source);
-  return Object.freeze({ instanceId, appName, sourceUrl: source, owner: () => ownerOf(instanceId) });
+  return Object.freeze({ instanceId, appName, sourceUrl: source, sessionId: () => sessionIdOf(instanceId) });
 }
 
 /** Installs (or clears) the host's hook. Without a hook every container uses the host's share scope. */
