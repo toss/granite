@@ -13,8 +13,12 @@ export interface MicroFrontendAppProps {
   readonly scheme: string;
 }
 
-export interface MicroFrontendAdapter {
-  readonly loadBundle: (request: MicroFrontendBundleRequest) => Promise<MicroFrontendBundle>;
+/**
+ * Loads app bundles for the runtime. `TBundle` is what the host's loader reports with each file (for example a
+ * deployment id); `formatInstanceId` receives it with the same type.
+ */
+export interface MicroFrontendAdapter<TBundle extends MicroFrontendBundle = MicroFrontendBundle> {
+  readonly loadBundle: (request: MicroFrontendBundleRequest) => Promise<TBundle>;
 }
 
 export type MicroFrontendRuntimeEvent =

@@ -6,19 +6,25 @@ import { setInstanceIdFormat, type FormatInstanceId } from './runtime/instanceId
 import { parseNativeRuntimeEvent } from './runtime/parseNativeRuntimeEvent';
 import { microFrontendModuleRegistry } from './runtime/registry';
 import NativeGraniteMicroFrontendRuntime from './specs/NativeGraniteMicroFrontendRuntime';
-import type { MicroFrontendAdapter, MicroFrontendLifecycleCallback, MicroFrontendRuntimeApi } from './types';
+import type {
+  MicroFrontendAdapter,
+  MicroFrontendBundle,
+  MicroFrontendLifecycleCallback,
+  MicroFrontendRuntimeApi,
+} from './types';
 
-export interface CreateMicroFrontendRuntimeOptions {
-  readonly adapter: MicroFrontendAdapter;
+export interface CreateMicroFrontendRuntimeOptions<TBundle extends MicroFrontendBundle = MicroFrontendBundle> {
+  readonly adapter: MicroFrontendAdapter<TBundle>;
   readonly onLifecycleEvent?: MicroFrontendLifecycleCallback;
   readonly onPreloadError?: (error: unknown) => void;
   readonly hooks?: MicroFrontendRuntimeHooks;
   /**
    * Formats each app instance's id. Default: `<appName>@<sequence>` (`example@1`). `bundle` is what the adapter's
    * `loadBundle` returned for the evaluation that defined the instance's container, so a host can add what its loader
-   * knows (for example a deployment id). Every id must be unique in the runtime.
+   * knows (for example a deployment id); its type is what the adapter's `loadBundle` returns. Every id must be unique
+   * in the runtime.
    */
-  readonly formatInstanceId?: FormatInstanceId;
+  readonly formatInstanceId?: FormatInstanceId<TBundle>;
 }
 
 export interface MicroFrontendRuntimeHooks {
@@ -29,8 +35,11 @@ export interface MicroFrontendRuntimeHooks {
   readonly beforeInitContainer?: BeforeInitContainerHook;
 }
 
-export function createMicroFrontendRuntime(options: CreateMicroFrontendRuntimeOptions): MicroFrontendRuntimeApi {
-  setInstanceIdFormat(options.formatInstanceId);
+export function createMicroFrontendRuntime<TBundle extends MicroFrontendBundle = MicroFrontendBundle>(
+  options: CreateMicroFrontendRuntimeOptions<TBundle>
+): MicroFrontendRuntimeApi {
+  // Every bundle the runtime passes to the formatter came from this adapter, so it is a TBundle.
+  setInstanceIdFormat(options.formatInstanceId as FormatInstanceId | undefined);
   installContainerInit(options.hooks?.beforeInitContainer);
   installContainerDefinitions();
   return createMicroFrontendRuntimeWithDependencies({
