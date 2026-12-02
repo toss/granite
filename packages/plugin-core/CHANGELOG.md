@@ -1,5 +1,11 @@
 # @granite-js/plugin-core
 
+## 3.2.2
+
+### Patch Changes
+
+- @granite-js/utils@3.2.2
+
 ## 3.2.1
 
 ### Patch Changes
