@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   registerPendingHostComponentRoute,
   removePendingHostComponentRoutes,
@@ -98,6 +98,26 @@ describe('createMicroFrontendRuntimeWithDependencies', () => {
   beforeEach(() => {
     Reflect.deleteProperty(globalThis, '__MICRO_FRONTEND__');
     resetPendingHostComponentStoreForTest();
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    [true, 'cart', true],
+    [true, 'pay', false],
+    [false, 'cart', false],
+  ] as const)('selects the development loader only for its app (dev=%s, name=%s)', async (dev, name, local) => {
+    const fixture = createRuntimeFixture();
+    const register = async () => {
+      createContainer('cart');
+    };
+    const loader = Object.assign(vi.fn(register), { appName: name });
+    vi.stubGlobal('__DEV__', dev);
+    vi.stubGlobal('__devRemoteLoader', loader);
+    vi.mocked(fixture.nativeRuntime.evaluateScript).mockImplementation(register);
+    await Promise.all([fixture.runtime.preloadApp('cart'), fixture.runtime.preloadApp('cart')]);
+    expect(loader).toHaveBeenCalledTimes(local ? 1 : 0);
+    expect(fixture.adapter.loadBundle).toHaveBeenCalledTimes(local ? 0 : 1);
   });
 
   it('loads and evaluates an app once before importing its exposed module', async () => {
@@ -206,7 +226,9 @@ describe('createMicroFrontendRuntimeWithDependencies', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     setInstanceIdFormat(({ appName, sequence, bundle }) => {
       const deploymentId = (bundle as { deploymentId?: string } | undefined)?.deploymentId;
-      if (sequence === 2) {throw new Error('broken formatter');}
+      if (sequence === 2) {
+        throw new Error('broken formatter');
+      }
       return deploymentId ? `${appName}@${deploymentId}@${sequence}` : `${appName}@${sequence}`;
     });
     fixture.runtime.onEvent(() => undefined);

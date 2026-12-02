@@ -1,6 +1,6 @@
-import { flattenPluginOption, type Config, type Plugin } from 'rollipop';
-import { describe, expect, it } from 'vitest';
-import { microFrontend } from './index';
+import { flattenPluginOption, rolldown, type Config, type Plugin } from 'rollipop';
+import { describe, expect, it, vi } from 'vitest';
+import { devProxy, microFrontend } from './index';
 
 describe('microFrontend plugin', () => {
   it('composes prelude, shared-module, and dispose responsibilities as separate plugins', async () => {
@@ -21,10 +21,73 @@ describe('microFrontend plugin', () => {
 
     const prelude = getPlugin(plugins, 'granite:micro-frontend:prelude');
     const shared = getPlugin(plugins, 'granite:micro-frontend:shared-modules');
-    expect(prelude.load).toMatchObject({ filter: { id: /^\0granite:micro-frontend$/ } });
-    expect(shared.load).toMatchObject({ filter: { id: /^\0granite:shared:/ } });
     expect(prelude).not.toHaveProperty('transform');
     expect(shared).not.toHaveProperty('transform');
+  });
+
+  it('dispatches resolve and load hooks only for their own modules during a native build', async () => {
+    const sharedNames = ['pkg.v1', '@scope/pkg'];
+    const mf = await flattenPluginOption(
+      microFrontend({
+        appName: 'shopping',
+        shared: Object.fromEntries(sharedNames.map((name) => [name, {}])),
+      })
+    );
+    const prelude = '\0granite:micro-frontend';
+    const remote = '\0granite:dev-remote';
+    const plugins = [
+      getPlugin(mf, 'granite:micro-frontend:prelude'),
+      getPlugin(mf, 'granite:micro-frontend:shared-modules'),
+      devProxy({ remote: { name: 'shopping', entry: 'http://localhost:8082/index.bundle' } }),
+    ];
+    const calls = plugins.map(({ resolveId, load }) => {
+      if (!resolveId || typeof resolveId === 'function' || !load || typeof load === 'function') {
+        throw new Error('Expected filtered resolveId and load hooks');
+      }
+      return { resolve: vi.spyOn(resolveId, 'handler'), load: vi.spyOn(load, 'handler') };
+    });
+    const unrelated = [
+      'local',
+      'pkgXv1',
+      'pkg.v1/sub',
+      'pkg.v1?raw',
+      remote + '?raw',
+      prelude + '-extra',
+      '\0granite:sharedish',
+    ];
+    const imports = [prelude, remote, ...sharedNames, ...unrelated];
+    const bundle = await rolldown.rolldown({
+      input: 'entry',
+      plugins: [
+        ...plugins,
+        {
+          name: 'fixture',
+          resolveId(source) {
+            return source === 'entry' || unrelated.includes(source) ? source : { id: source, external: true };
+          },
+          load(id) {
+            return id === 'entry'
+              ? imports.map((source) => 'import ' + JSON.stringify(source)).join('\n')
+              : 'export {};';
+          },
+        },
+      ],
+    });
+    try {
+      await bundle.generate({ format: 'esm' });
+      expect(calls.map(({ resolve }) => resolve.mock.calls.map(([source]) => source).sort())).toEqual([
+        [prelude],
+        [...sharedNames].sort(),
+        [remote],
+      ]);
+      expect(calls.map(({ load }) => load.mock.calls.map(([id]) => id).sort())).toEqual([
+        [prelude],
+        sharedNames.map((name) => '\0granite:shared:' + name).sort(),
+        [remote],
+      ]);
+    } finally {
+      await bundle.close();
+    }
   });
 
   it('checks the shared modules a remote bundle uses before the bundle runs', async () => {

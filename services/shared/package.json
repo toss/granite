@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "granite dev",
     "build": "granite build --reset-cache",
+    "demo": "granite build --dev && node serve-demo.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "biome check --write"
   },
