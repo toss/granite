@@ -1,5 +1,15 @@
 # @granite-js/micro-frontend
 
+## 3.3.0
+
+### Minor Changes
+
+- 426d016: support local remote development with prebuilt hosts
+
+### Patch Changes
+
+- @granite-js/utils@3.3.0
+
 ## 3.2.2
 
 ### Patch Changes
