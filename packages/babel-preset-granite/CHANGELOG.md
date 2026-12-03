@@ -1,5 +1,7 @@
 # babel-preset-granite
 
+## 3.3.0
+
 ## 3.2.2
 
 ## 3.2.1
