@@ -20,6 +20,11 @@ import { parseAppRequest } from './parseAppRequest';
 import { createSessionStore } from './sessionStore';
 import { setSessionUnmountHandler } from './sessionUnmount';
 
+// eslint-disable-next-line @typescript-eslint/naming-convention -- The React Native bundler defines this exact identifier.
+declare const __DEV__: boolean;
+
+type DevRemoteLoader = ((options: { defer: true }) => Promise<void>) & { readonly appName: string };
+
 export interface NativeMicroFrontendRuntimeEvent {
   readonly name: string;
   readonly params: {
@@ -144,13 +149,22 @@ export function createMicroFrontendRuntimeWithDependencies(
 
   async function evaluateApp(appName: string): Promise<void> {
     try {
-      const bundle = await dependencies.adapter.loadBundle({ appName });
-      // Instance ids of this evaluation can use what the adapter reported (formatInstanceId).
-      setEvaluatingBundle(appName, bundle);
-      try {
-        await evaluateScript(bundle.filePath);
-      } finally {
-        setEvaluatingBundle(appName, undefined);
+      const loader =
+        typeof __DEV__ !== 'undefined' && __DEV__
+          ? (globalThis as { __devRemoteLoader?: DevRemoteLoader }).__devRemoteLoader
+          : undefined;
+      if (loader && loader.appName === appName) {
+        installNativeComponentRegistryCompatibility();
+        await loader({ defer: true });
+      } else {
+        const bundle = await dependencies.adapter.loadBundle({ appName });
+        // Instance ids of this evaluation can use what the adapter reported (formatInstanceId).
+        setEvaluatingBundle(appName, bundle);
+        try {
+          await evaluateScript(bundle.filePath);
+        } finally {
+          setEvaluatingBundle(appName, undefined);
+        }
       }
 
       if (!dependencies.registry.hasContainer(appName)) {

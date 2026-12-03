@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import type { Plugin, PluginOption } from 'rollipop';
-import { code, include } from 'rollipop/filter';
+import { code, exactRegex, id, include, prefixRegex } from 'rollipop/filter';
 import { getNamespaceExportNames } from './exportNames';
 import type { MicroFrontendPluginOptions } from './types';
 import { transformDisposeOwnership } from '../plugin-utils/disposeTransform';
@@ -9,21 +9,20 @@ import { getPreludeConfig } from '../plugin-utils/prelude';
 import type { SharedConfig } from '../runtime/registry';
 
 const PRELUDE = '\0granite:micro-frontend';
+const preludeFilter = [include(id(exactRegex(PRELUDE)))];
 const SHARED = '\0granite:shared:';
 
 export function microFrontend(options: MicroFrontendPluginOptions): PluginOption {
   const shared = intoShared(options.shared);
-  const external = new Set(
-    Object.entries(shared ?? {})
-      .filter(([, value]) => value.eager !== true)
-      .map(([name]) => name)
-  );
+  const external = Object.entries(shared ?? {})
+    .filter(([, value]) => value.eager !== true)
+    .map(([name]) => name);
   // Remote bundles (they expose modules) always initialize as a container; the host bundle does not.
   // Without native deferred evaluation or a host hook, a container runs exactly as before.
   const isContainer = Object.keys(options.exposes ?? {}).length > 0;
   return [
     prelude(options, shared),
-    external.size > 0 && sharedModules(external),
+    external.length > 0 && sharedModules(external),
     dispose(options.appName),
     isContainer && containerInit(options.appName),
   ];
@@ -37,6 +36,7 @@ function prelude(options: MicroFrontendPluginOptions, shared: SharedConfig | und
 
   return {
     name: 'granite:micro-frontend:prelude',
+    api: { appName: options.appName },
     config(config) {
       const root = config.root ?? process.cwd();
       const exposes = Object.fromEntries(
@@ -52,13 +52,13 @@ function prelude(options: MicroFrontendPluginOptions, shared: SharedConfig | und
       return { prelude: [PRELUDE] };
     },
     resolveId: {
-      filter: { id: /^\0granite:micro-frontend$/ },
+      filter: preludeFilter,
       handler() {
         return PRELUDE;
       },
     },
     load: {
-      filter: { id: /^\0granite:micro-frontend$/ },
+      filter: preludeFilter,
       async handler() {
         // Lazy shared modules are registered through named imports, so the export names are needed here.
         const lazySharedExports = new Map<string, readonly string[]>();
@@ -81,11 +81,7 @@ function prelude(options: MicroFrontendPluginOptions, shared: SharedConfig | und
   };
 }
 
-function sharedModules(external: ReadonlySet<string>): Plugin {
-  const externalPattern = new RegExp(
-    `^(?:${[...external].map((value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})$`
-  );
-
+function sharedModules(external: string[]): Plugin {
   return {
     name: 'granite:micro-frontend:shared-modules',
     // Fails the remote bundle before any module runs when the host did not register a shared module
@@ -99,13 +95,13 @@ function sharedModules(external: ReadonlySet<string>): Plugin {
       return names.length === 0 ? '' : createSharedModuleCheck(names);
     },
     resolveId: {
-      filter: { id: externalPattern },
+      filter: external.map((name) => include(id(exactRegex(name)))),
       handler(source) {
-        return external.has(source) ? `${SHARED}${source}` : undefined;
+        return `${SHARED}${source}`;
       },
     },
     load: {
-      filter: { id: /^\0granite:shared:/ },
+      filter: [include(id(prefixRegex(SHARED)))],
       handler(id) {
         const name = JSON.stringify(id.slice(SHARED.length));
         return `
@@ -186,3 +182,5 @@ function containerInit(appNameValue: string): Plugin {
 }
 
 export type { MicroFrontendPluginOptions } from './types';
+
+export { devProxy, type DevProxyOptions } from './devProxy';

@@ -59,9 +59,12 @@
     "directory": "packages/micro-frontend"
   },
   "dependencies": {
+    "@babel/code-frame": "7.27.1",
     "@babel/core": "7.28.5",
     "@granite-js/utils": "workspace:*",
-    "@standard-schema/spec": "^1.0.0"
+    "@jridgewell/trace-mapping": "^0.3.31",
+    "@standard-schema/spec": "^1.0.0",
+    "ora": "^5"
   },
   "peerDependencies": {
     "@granite-js/plugin-core": "*",
@@ -82,6 +85,7 @@
     "@babel/types": "7.28.5",
     "@granite-js/plugin-core": "workspace:*",
     "@granite-js/react-native": "workspace:*",
+    "@types/babel__code-frame": "^7",
     "@types/babel__core": "^7.20.5",
     "@types/node": "catalog:tools",
     "@types/react": "catalog:react-native",

@@ -3,6 +3,8 @@
   "private": true,
   "scripts": {
     "dev": "granite dev",
+    "dev:standalone": "BUNDLE_MODE=standalone yarn dev",
+    "dev:remote-host": "BUNDLE_MODE=remote-host yarn dev",
     "build": "granite build",
     "test": "vitest --run --passWithNoTests",
     "typecheck": "tsc --noEmit",

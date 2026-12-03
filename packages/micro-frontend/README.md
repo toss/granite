@@ -898,3 +898,84 @@ Apache-2.0. The Portal implementation is based on
 [react-native-teleport](https://github.com/kirillzyusko/react-native-teleport)
 by Kiryl Ziusko; see [NOTICE](NOTICE) and
 [LICENSE.react-native-teleport](LICENSE.react-native-teleport).
+
+## Develop a remote against a prebuilt host
+
+When working on Showcase, set the host URLs on the **remote's** dev server.
+React Native requests `/index.bundle` on port 8081 and receives the prebuilt Shared host.
+When Shared imports `remoteApp/AppContainer`, the development loader fetches
+`/granite-remote.bundle` from the same server. Rollipop builds Showcase and handles its hot updates.
+
+Add the following to the remote's Rollipop configuration. Keep `devProxy` in the
+top-level `plugins` array so Rollipop collects its `configureServer` hook.
+
+```ts
+import { devProxy, microFrontend } from '@granite-js/micro-frontend/plugin';
+import { defineConfig } from 'rollipop';
+
+export default defineConfig(({ command }) => ({
+  entry: './src/_app.tsx',
+  plugins: [
+    microFrontend({
+      appName: 'remoteApp',
+      exposes: { './AppContainer': './src/_app.tsx' },
+      shared: ['react', 'react-native'],
+    }),
+    command === 'start' && process.env.HOST_BUNDLE_URL
+      ? devProxy({ host: process.env.HOST_BUNDLE_URL, sourceMap: process.env.HOST_SOURCE_MAP_URL })
+      : undefined,
+  ],
+}));
+```
+
+Build the host as development JavaScript with a runtime that uses the development
+loader. The proxy substitutes `ios` or `android` for each `[platform]` in the
+URLs. The source map URL is optional. Set the proxy's `publicOrigin` when the
+device needs a different address to reach the local dev server.
+
+Try the [Showcase configuration](../../services/showcase/rollipop.config.ts) from
+the repository root. The first command builds Shared and serves its artifacts on
+port 9090. You can also point the same environment variables at a CDN.
+
+```sh
+# Terminal 1
+yarn workspace @granite-app/shared demo
+
+# Terminal 2
+HOST_BUNDLE_URL='http://127.0.0.1:9090/bundle.[platform].js' \
+HOST_SOURCE_MAP_URL='http://127.0.0.1:9090/bundle.[platform].js.map' \
+yarn workspace @granite-app/showcase dev:remote-host
+```
+
+For a standalone session, run `yarn workspace @granite-app/showcase dev:standalone`.
+Showcase registers its own app from `./index.ts` and serves it on port 8081.
+
+### Develop the host and remote together
+
+Run the host dev server on port 8081 and the remote dev server on port 8082.
+Register `devProxy({ remote })` on the **host**. Use the remote configuration above
+with `HOST_BUNDLE_URL` unset so the remote server serves its own `/index.bundle`.
+
+```ts
+// Host rollipop.config.ts
+import { devProxy, microFrontend } from '@granite-js/micro-frontend/plugin';
+import { defineConfig } from 'rollipop';
+
+export default defineConfig(({ command }) => ({
+  plugins: [
+    microFrontend({
+      appName: 'shared',
+      shared: { react: { eager: true }, 'react-native': { eager: true } },
+    }),
+    command === 'start' &&
+      devProxy({
+        remote: { name: 'remoteApp', entry: 'http://localhost:8082/index.bundle' },
+      }),
+  ],
+}));
+```
+
+Use a remote entry URL reachable from the device. The name must match the remote's
+`microFrontend({ appName })`. When React Native starts Shared on port 8081,
+the host loads that remote from port 8082. Other app names use the host's configured
+bundle adapter.
