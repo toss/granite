@@ -5,7 +5,7 @@ import {
   findSessionCopy,
   findUnusedCopy,
   getCopy,
-  hasCopies,
+  hasInitializedApp,
   withPendingSessionSync,
 } from './appInstances';
 import { createContainerInstance, getContainerDefinition, removeContainerDefinition } from './containerInstances';
@@ -101,7 +101,14 @@ export function hasContainer(appName: string): boolean {
 
 export function importModule<TModule>(request: AppRequest): TModule {
   const { appName, exposedModule } = parseAppRequest(request);
-  const container = getContainer(appName);
+  return readExposedModule(getContainer(appName), appName, exposedModule);
+}
+
+function readExposedModule<TModule>(
+  container: AppContainer | null | undefined,
+  appName: string,
+  exposedModule: string
+): TModule {
   const module = container == null ? null : getExposedModule(container, exposedModule);
   if (module == null) {
     throw new ExposedModuleNotFoundError(appName, exposedModule);
@@ -131,7 +138,7 @@ export function importSessionModule<TModule>(
 ): TModule {
   const { appName, exposedModule } = parseAppRequest(request);
   attachFirstInstance(appName);
-  if (getContainerDefinition(appName) == null || !hasCopies(appName) || !session.isOpen()) {
+  if (getContainerDefinition(appName) == null || !hasInitializedApp(appName) || !session.isOpen()) {
     return importModule<TModule>(request);
   }
   let copy = findSessionCopy(appName, session.sessionId) ?? findUnusedCopy(appName);
@@ -140,17 +147,16 @@ export function importSessionModule<TModule>(
     const instance = withPendingSessionSync(appName, session.sessionId, () => createContainerInstance(appName));
     attachContainer(instance.instanceId, instance.container);
     copy = getCopy(instance.instanceId);
+    // A beforeInitContainer hook can synchronously close the session. Finish this import from
+    // its local instance without putting the released copy back into the registry.
+    if (copy == null && !session.isOpen()) {
+      return readExposedModule(instance.container, appName, exposedModule);
+    }
   }
-  const container = copy?.container;
-  if (copy == null || container == null) {
-    throw new ExposedModuleNotFoundError(appName, exposedModule);
+  if (copy != null) {
+    bindSession(copy, session.sessionId);
   }
-  bindSession(copy, session.sessionId);
-  const module = getExposedModule(container, exposedModule);
-  if (module == null) {
-    throw new ExposedModuleNotFoundError(appName, exposedModule);
-  }
-  return module as TModule;
+  return readExposedModule(copy?.container, appName, exposedModule);
 }
 
 /**

@@ -10,7 +10,7 @@ import type {
   MicroFrontendSessionEvent,
   MicroFrontendSessionState,
 } from '../types';
-import { withPendingSession } from './appInstances';
+import { releaseSessionCopies, withPendingSession } from './appInstances';
 import { AppContainerNotFoundError, InvalidAppNameError } from './errors';
 import { getMicroFrontendGlobalContext } from './globalContext';
 import { setEvaluatingBundle } from './instanceIds';
@@ -80,7 +80,7 @@ export function createMicroFrontendRuntimeWithDependencies(
   // Sessions native has closed whose tree has not unmounted yet. Each is reported to native once.
   const sessionsAwaitingUnmount = new Set<string>();
   // Session imports run one at a time: a session waits for its instance while that instance initializes.
-  let sessionImports: Promise<unknown> = Promise.resolve();
+  let sessionImports: Promise<void> = Promise.resolve();
 
   function startEventDelivery() {
     if (nativeSubscription != null) {
@@ -104,6 +104,9 @@ export function createMicroFrontendRuntimeWithDependencies(
               openPendingHostComponentSession(parsedEvent.params.sessionId);
             }
             if (parsedEvent.name === 'closeApp') {
+              // Closed sessions cannot import from their copies again. Drop the lookup even if React
+              // never committed the session. Teardown can still read its original owner via getSessionId().
+              releaseSessionCopies(parsedEvent.params.sessionId);
               sessionsAwaitingUnmount.add(parsedEvent.params.sessionId);
               closePendingHostComponentSession(parsedEvent.params.sessionId);
             }
@@ -188,15 +191,24 @@ export function createMicroFrontendRuntimeWithDependencies(
         return dependencies.registry.importModule<TModule>(request);
       }
       const run = async (): Promise<TModule> => {
-        // An evaluation that starts now belongs to this session from its first module on.
-        await withPendingSession(appName, sessionId, () => preloadApp(appName));
-        return importSessionModule<TModule>(request, {
-          sessionId,
-          isOpen: () => sessionStore.getSessions().some((session) => session.sessionId === sessionId),
-        });
+        const isOpen = () => sessionStore.getSessions().some((session) => session.sessionId === sessionId);
+        try {
+          // An evaluation that starts now belongs to this session from its first module on.
+          await withPendingSession(appName, sessionId, () => preloadApp(appName));
+          return importSessionModule<TModule>(request, { sessionId, isOpen });
+        } finally {
+          // An in-flight evaluation can register a copy after its session has already closed.
+          if (!isOpen()) {
+            releaseSessionCopies(sessionId);
+          }
+        }
       };
-      const result = sessionImports.then(run, run);
-      sessionImports = result.catch(() => undefined);
+      const result = sessionImports.then(run);
+      // Keep only the ordering barrier, not the last imported module.
+      sessionImports = result.then(
+        () => undefined,
+        () => undefined
+      );
       return result;
     },
     getSessions: sessionStore.getSessions,

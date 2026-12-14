@@ -1,4 +1,4 @@
-import { sessionIdOf, recordCopy } from './appInstances';
+import { getCopy, recordCopy } from './appInstances';
 import { getMicroFrontendGlobalContext } from './globalContext';
 import { instanceIdForContainer } from './instanceIds';
 
@@ -72,7 +72,8 @@ function toContainer(value: unknown): MicroFrontendContainer | undefined {
   const instanceId = instanceIdForContainer(appName, Reflect.get(value, 'instanceId') ?? Reflect.get(value, 'evalId'));
   const source = typeof sourceUrl === 'string' ? sourceUrl : undefined;
   recordCopy(instanceId, appName, source);
-  return Object.freeze({ instanceId, appName, sourceUrl: source, getSessionId: () => sessionIdOf(instanceId) });
+  const copy = getCopy(instanceId);
+  return Object.freeze({ instanceId, appName, sourceUrl: source, getSessionId: () => copy?.sessionId });
 }
 
 /** Installs (or clears) the host's hook. Without a hook every container uses the host's share scope. */

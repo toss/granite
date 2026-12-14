@@ -4,7 +4,10 @@ import {
   attachContainer,
   findSessionCopy,
   findUnusedCopy,
+  getCopy,
+  hasCopies,
   sessionIdOf,
+  releaseSessionCopies,
   recordCopy,
   resetAppCopies,
   withPendingSessionSync,
@@ -49,6 +52,49 @@ describe('app instances', () => {
 
     expect(() => bindSession(copy, 's2')).toThrow('already belongs to session s1');
     expect(findUnusedCopy('example')).toBeUndefined();
+  });
+
+  it('releases all copies of a session without losing their owner or touching siblings and preloads', () => {
+    ready('example@1', 'v1');
+    ready('example@2', 'v1');
+    ready('example@3', 'v1');
+    const first = findUnusedCopy('example')!;
+    bindSession(first, 's1');
+    bindSession(findUnusedCopy('example')!, 's2');
+    withPendingSessionSync('other', 's1', () => recordCopy('other@1', 'other', 'v1'));
+
+    releaseSessionCopies('s1');
+    releaseSessionCopies('s1');
+
+    expect(getCopy('example@1')).toBeUndefined();
+    expect(getCopy('other@1')).toBeUndefined();
+    expect(hasCopies('other')).toBe(false);
+    expect(hasCopies('example')).toBe(true);
+    expect(first.container).toBeUndefined();
+    expect(first.sessionId).toBe('s1');
+    expect(findSessionCopy('example', 's2')?.instanceId).toBe('example@2');
+    expect(findUnusedCopy('example')?.instanceId).toBe('example@3');
+  });
+
+  it('does not fall back to an older preload when the newest instance is released', () => {
+    ready('example@1', 'v1');
+    ready('example@2', 'v2');
+    bindSession(findUnusedCopy('example')!, 's1');
+    releaseSessionCopies('s1');
+    expect(findUnusedCopy('example')).toBeUndefined();
+  });
+
+  it('keeps a ready preload available while a newer bundle has not registered its container', () => {
+    ready('example@1', 'v1');
+    recordCopy('example@2', 'example', 'v2');
+    expect(findUnusedCopy('example')?.instanceId).toBe('example@1');
+  });
+
+  it('uses creation order when two sources register their containers out of order', () => {
+    recordCopy('example@1', 'example', 'v1');
+    ready('example@2', 'v2');
+    attachContainer('example@1', container('example@1'));
+    expect(findUnusedCopy('example')?.instanceId).toBe('example@2');
   });
 
   it('does not offer an instance whose modules never registered their container', () => {

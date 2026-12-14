@@ -339,13 +339,12 @@ Granite's common `transformer.transformSync` source path, which is used by both
 Metro and Mpack. When `closeApp(sessionId)` removes an app's last live session,
 the session owner invokes all callbacks registered for that app. Callbacks stay
 registered, so a reopened app invokes them again on its next last close.
-The `disposeAppResources` helper that runs those callbacks is internal lifecycle
-machinery and is not part of this package's public exports. Closing a session
-releases only its React state and native binding: the successful evaluation,
-paired container, exposed modules, shared modules, and pending app routes remain
-cached for the lifetime of the JavaScript runtime, so reopening the app does not
-load or evaluate its bundle again. Failed evaluation still removes its partial
-registration so a later request can retry.
+
+Closing a session removes its container from the session registry. Other
+sessions and unused preloads keep their instances. A later session takes an
+unused preload or creates a fresh instance from the cached definition.
+Imports without a session ID still resolve to the first container. Code that
+runs after close can still read the original owner through `getSessionId()`.
 
 ## Session rendering
 
@@ -441,7 +440,7 @@ Native emits the following events:
 | `preloadApp`               | `appName`                                      | Warm an app.                                                                                                                                                                                                    |
 | `openApp`                  | `sessionId`, `appName`, `scheme`, `isVisible?` | Create the session's React tree. Only Android sends `isVisible`; without it the session starts hidden.                                                                                                          |
 | `sessionVisibilityChanged` | `sessionId`, `isVisible`                       | Update presentation visibility from native lifecycle.                                                                                                                                                           |
-| `closeApp`                 | `sessionId`                                    | Remove the session tree and binding. If this was the app's last live session, run its registered dispose callbacks while retaining the evaluated app, registry entries, shared modules, and pending app routes. |
+| `closeApp`                 | `sessionId`                                    | Remove the session tree and its container binding. Run app-level cleanup when the last session closes.                                                                                                          |
 
 Events emitted before JavaScript subscribes are queued. Event delivery starts
 after the runtime installs its first listener.
