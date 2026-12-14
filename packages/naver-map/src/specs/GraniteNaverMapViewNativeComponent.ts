@@ -55,9 +55,9 @@ export interface NativeProps extends ViewProps {
 
   // UI Controls
   showsMyLocationButton?: boolean;
-  compass?: boolean;
-  scaleBar?: boolean;
-  zoomControl?: boolean;
+  compass?: WithDefault<boolean, true>;
+  scaleBar?: WithDefault<boolean, true>;
+  zoomControl?: WithDefault<boolean, true>;
 
   // Map settings
   mapType?: WithDefault<Int32, 0>;
