@@ -345,21 +345,24 @@ unused preload or creates a fresh instance from the cached definition.
 Imports without a session ID still resolve to the first container. Code that
 runs after close can still read the original owner through `getSessionId()`.
 
-## Container cleanup
+## Container runtime
+
+Each remote evaluation has its own `__GRANITE_MICRO_FRONTEND__` binding.
+It gives remote code access to the current container's runtime, including
+during preload. Declare it locally and use a `typeof` guard for older hosts
+and standalone execution.
+
+### Container cleanup
 
 Use `__GRANITE_MICRO_FRONTEND__.dispose()` for resources owned by one
 container. If two screens open the same app, closing one screen leaves the
 other screen's subscriptions intact.
 
-Granite provides `__GRANITE_MICRO_FRONTEND__` in the scope of each remote
-evaluation. Declare it locally and check for it with `typeof` so the same
-code can run on older hosts or outside a container.
-
 ```ts
-import type { MicroFrontendContainerLifecycle } from '@granite-js/micro-frontend';
+import type { MicroFrontendContainerRuntime } from '@granite-js/micro-frontend';
 import { AppState, type AppStateStatus } from 'react-native';
 
-declare const __GRANITE_MICRO_FRONTEND__: MicroFrontendContainerLifecycle | undefined;
+declare const __GRANITE_MICRO_FRONTEND__: MicroFrontendContainerRuntime | undefined;
 
 export function watchAppState(onChange: (state: AppStateStatus) => void) {
   const subscription = AppState.addEventListener('change', onChange);

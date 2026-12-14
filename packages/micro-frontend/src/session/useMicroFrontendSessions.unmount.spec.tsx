@@ -4,8 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useMicroFrontendSessions } from './useMicroFrontendSessions';
 import { resetPendingHostComponentStoreForTest } from '../host/pendingHostComponentStore';
 import { bindSession, getCopy, resetAppCopies } from '../runtime/appInstances';
-import { containerLifecycle } from '../runtime/containerDisposal';
 import { initContainer } from '../runtime/containerInit';
+import { createContainerRuntime } from '../runtime/containerRuntime';
 import {
   createMicroFrontendRuntimeWithDependencies,
   type NativeMicroFrontendRuntime,
@@ -95,26 +95,26 @@ describe('useMicroFrontendSessions session unmount', () => {
     const order: string[] = [];
     const fixture = createFixture(order);
     renderHost(fixture.runtime, order);
-    const lifecycles: ReturnType<typeof containerLifecycle>[] = [];
+    const containerRuntimes: ReturnType<typeof createContainerRuntime>[] = [];
     for (const id of ['a', 'b']) {
       // Register during preload, before a session claims this instance.
-      initContainer({ appName: 'app' }, undefined, (lifecycle: ReturnType<typeof containerLifecycle>) => {
-        lifecycles.push(lifecycle);
-        const off = lifecycle.dispose(() => {
+      initContainer({ appName: 'app' }, undefined, (containerRuntime: ReturnType<typeof createContainerRuntime>) => {
+        containerRuntimes.push(containerRuntime);
+        const off = containerRuntime.dispose(() => {
           order.push('unregistered');
         });
         off();
-        lifecycle.dispose(async () => {
+        containerRuntime.dispose(async () => {
           await Promise.resolve();
           order.push('disposed:' + id);
         });
       });
       act(() => fixture.open('app', id));
-      bindSession(getCopy('app@' + lifecycles.length)!, id);
+      bindSession(getCopy('app@' + containerRuntimes.length)!, id);
     }
     await act(async () => fixture.close('a'));
     expect(order).toEqual(['cleanup:a', 'disposed:a', 'native:a']);
-    expect(lifecycles.map((lifecycle) => lifecycle.closing)).toEqual([true, false]);
+    expect(containerRuntimes.map((containerRuntime) => containerRuntime.closing)).toEqual([true, false]);
     await act(async () => fixture.close('a'));
     await act(async () => fixture.close('b'));
     expect(order).toEqual(['cleanup:a', 'disposed:a', 'native:a', 'cleanup:b', 'disposed:b', 'native:b']);
@@ -129,13 +129,13 @@ describe('useMicroFrontendSessions session unmount', () => {
     initContainer({ appName: 'app' }, undefined);
     bindSession(getCopy('app@1')!, 'a');
     act(() => fixture.open('other', 'b'));
-    const lifecycle = containerLifecycle('app@1');
-    lifecycle.dispose(async () => {
+    const containerRuntime = createContainerRuntime('app@1');
+    containerRuntime.dispose(async () => {
       await Promise.resolve();
       order.push('disposed');
     });
     const error = new Error('failure');
-    lifecycle.dispose(() => {
+    containerRuntime.dispose(() => {
       throw error;
     });
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -155,14 +155,14 @@ describe('useMicroFrontendSessions session unmount', () => {
     act(() => fixture.open('app', 'a'));
     initContainer({ appName: 'app' }, undefined);
     bindSession(getCopy('app@1')!, 'a');
-    const lifecycle = containerLifecycle('app@1');
-    lifecycle.dispose(() => {
+    const containerRuntime = createContainerRuntime('app@1');
+    containerRuntime.dispose(() => {
       order.push('disposed');
     });
     host.unmount();
     expect(order).toEqual(['cleanup:a']);
     fixture.close('a');
-    lifecycle.dispose(() => {
+    containerRuntime.dispose(() => {
       order.push('late');
     });
     expect(order).toEqual(['cleanup:a', 'disposed', 'late']);

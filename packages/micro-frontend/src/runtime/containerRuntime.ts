@@ -1,8 +1,8 @@
 import { getCopy, releaseSessionCopies, type AppCopy } from './appInstances';
 import type { AppDisposeCallback } from './registry';
 
-/** Lifecycle of one remote container, available as `__GRANITE_MICRO_FRONTEND__` inside its bundle. */
-export interface MicroFrontendContainerLifecycle {
+/** Runtime for one remote container, available as `__GRANITE_MICRO_FRONTEND__` inside its bundle. */
+export interface MicroFrontendContainerRuntime {
   /** True once the owning session has closed, including during React teardown. */
   readonly closing: boolean;
   /** Register cleanup, or run it immediately if already closed. The return value cancels a pending registration. */
@@ -44,7 +44,7 @@ export function markSessionMounted(runtime: object, sessionId: string): void {
 }
 
 /** Capture the instance ID at evaluation time, even if a preload has no session yet. */
-export function containerLifecycle(instanceId: string): MicroFrontendContainerLifecycle {
+export function createContainerRuntime(instanceId: string): MicroFrontendContainerRuntime {
   return Object.freeze({
     get closing() {
       return getCopy(instanceId) == null;

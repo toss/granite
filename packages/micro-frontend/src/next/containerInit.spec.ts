@@ -130,12 +130,12 @@ describe('container init (microFrontend plugin)', () => {
     );
     const first = { dispose: () => {} };
     const second = { dispose: () => {} };
-    const lifecycles = [first, second];
+    const containerRuntimes = [first, second];
     const context = run(code, {
       registrations: [],
       __GRANITE_DEFERRED_EVAL__: true,
       __MICRO_FRONTEND__: {
-        initContainer: (_: unknown, receive: (lifecycle: unknown) => void) => receive(lifecycles.shift()),
+        initContainer: (_: unknown, receive: (containerRuntime: unknown) => void) => receive(containerRuntimes.shift()),
       },
     });
     const evaluate = context.__GRANITE_DEFERRED_EVAL__ as (evaluation: object) => void;

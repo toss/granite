@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
-import { disposeSessionContainers, markSessionMounted, observeContainerDisposals } from '../runtime/containerDisposal';
+import { disposeSessionContainers, markSessionMounted, observeContainerDisposals } from '../runtime/containerRuntime';
 import { emitMicroFrontendLifecycleEvent } from '../runtime/lifecycle';
 import { disposeAppResources } from '../runtime/registry';
 import { notifySessionUnmounted } from '../runtime/sessionUnmount';

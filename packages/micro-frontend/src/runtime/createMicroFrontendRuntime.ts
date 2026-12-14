@@ -11,7 +11,7 @@ import type {
   MicroFrontendSessionState,
 } from '../types';
 import { withPendingSession } from './appInstances';
-import { releaseSession } from './containerDisposal';
+import { releaseSession } from './containerRuntime';
 import { AppContainerNotFoundError, InvalidAppNameError } from './errors';
 import { getMicroFrontendGlobalContext } from './globalContext';
 import { setEvaluatingBundle } from './instanceIds';
