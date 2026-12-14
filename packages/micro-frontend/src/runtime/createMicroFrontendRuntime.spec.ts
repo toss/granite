@@ -18,7 +18,6 @@ import { getMicroFrontendGlobalContext } from './globalContext';
 import { resetInstanceIds, setInstanceIdFormat } from './instanceIds';
 import { parseNativeRuntimeEvent } from './parseNativeRuntimeEvent';
 import { createContainer, exposeModule, microFrontendModuleRegistry } from './registry';
-import { notifySessionUnmounted } from './sessionUnmount';
 
 const NATIVE_COMPONENT_REGISTRY_MODULE = 'react-native/Libraries/NativeComponent/NativeComponentRegistry';
 
@@ -189,7 +188,6 @@ describe('createMicroFrontendRuntimeWithDependencies', () => {
     fixture.emit({ name: 'closeApp', params: { appName: 'cart', sessionId: 's2' } });
     expect(getCopy('cart@2')).toBeUndefined();
     expect(fixture.containers.get('cart@2')?.getSessionId()).toBe('s2');
-    notifySessionUnmounted(fixture.runtime, 's2');
     expect(await fixture.runtime.importApp<AppModule>('cart/App', { sessionId: 's1' })).toBe(s1);
     open('s4');
     expect((await fixture.runtime.importApp<AppModule>('cart/App', { sessionId: 's4' })).default()).toBe('cart@4');
@@ -214,7 +212,6 @@ describe('createMicroFrontendRuntimeWithDependencies', () => {
       expect(getCopy(app.default())?.container).toBeDefined();
 
       fixture.emit({ name: 'closeApp', params: { appName: 'cart', sessionId } });
-      notifySessionUnmounted(fixture.runtime, sessionId);
       expect(getCopy(app.default())).toBeUndefined();
       expect(fixture.containers.get(app.default())?.getSessionId()).toBe(sessionId);
     }
@@ -222,6 +219,28 @@ describe('createMicroFrontendRuntimeWithDependencies', () => {
     expect(first.getSessionId()).toBe('s1');
     expect((await fixture.runtime.importApp<AppModule>('cart/App')).default()).toBe('cart@1');
     expect(fixture.nativeRuntime.evaluateScript).toHaveBeenCalledOnce();
+  });
+
+  it('isolates an in-flight evaluation from a new session with the same ID', async () => {
+    const fixture = createCartBundleFixture();
+    fixture.runtime.onEvent(() => undefined);
+    const open = () =>
+      fixture.emit({ name: 'openApp', params: { appName: 'cart', scheme: 'granite://cart', sessionId: 's1' } });
+    const evaluate = vi.mocked(fixture.nativeRuntime.evaluateScript).getMockImplementation()!;
+    vi.mocked(fixture.nativeRuntime.evaluateScript).mockImplementationOnce(async (request) => {
+      fixture.emit({ name: 'closeApp', params: { sessionId: 's1' } });
+      open();
+      await evaluate(request);
+    });
+
+    open();
+    const first = await fixture.runtime.importApp<AppModule>('cart/App', { sessionId: 's1' });
+    const second = await fixture.runtime.importApp<AppModule>('cart/App', { sessionId: 's1' });
+
+    expect(first.default()).toBe('cart@1');
+    expect(getCopy('cart@1')).toBeUndefined();
+    expect(second.default()).toBe('cart@2');
+    expect(getCopy('cart@2')?.sessionId).toBe('s1');
   });
 
   it('drops a copy registered after close even when React never mounted the session', async () => {
@@ -254,7 +273,6 @@ describe('createMicroFrontendRuntimeWithDependencies', () => {
       fixture.emit({ name: 'openApp', params: { appName: 'cart', scheme: 'granite://cart', sessionId } });
       await expect(fixture.runtime.importApp('cart/App', { sessionId })).resolves.toBe(app);
       fixture.emit({ name: 'closeApp', params: { sessionId } });
-      notifySessionUnmounted(fixture.runtime, sessionId);
     }
     await expect(fixture.runtime.importApp('cart/App')).resolves.toBe(app);
     expect(fixture.nativeRuntime.evaluateScript).toHaveBeenCalledOnce();
@@ -275,7 +293,6 @@ describe('createMicroFrontendRuntimeWithDependencies', () => {
 
     fixture.emit({ name: 'openApp', params: { appName: 'cart', scheme: 'granite://cart', sessionId: 's2' } });
     const next = await fixture.runtime.importApp<AppModule>('cart/App', { sessionId: 's2' });
-    notifySessionUnmounted(fixture.runtime, 's1');
     expect(next.default()).toBe('cart@2');
     expect(preload.getSessionId()).toBe('s2');
     expect(lateOwner()).toBe('s1');

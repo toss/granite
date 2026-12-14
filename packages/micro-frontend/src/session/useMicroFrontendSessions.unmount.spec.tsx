@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useMicroFrontendSessions } from './useMicroFrontendSessions';
@@ -244,5 +244,182 @@ describe('useMicroFrontendSessions session unmount', () => {
 
     // Then
     expect(order).toEqual(['cleanup:app-1:1']);
+  });
+
+  function openContainer(fixture: ReturnType<typeof createFixture>, instanceId: string) {
+    act(() => fixture.open('app', 'a'));
+    initContainer({ appName: 'app' }, undefined);
+    bindSession(getCopy(instanceId)!, 'a');
+    return createContainerRuntime(instanceId);
+  }
+
+  it('keeps the same container through visibility changes', async () => {
+    const order: string[] = [];
+    const fixture = createFixture(order);
+    renderHost(fixture.runtime, order);
+    const container = openContainer(fixture, 'app@1');
+    container.dispose(() => {
+      order.push('dispose');
+    });
+    for (const isVisible of [true, false, true]) {
+      act(() => fixture.emit({ name: 'sessionVisibilityChanged', params: { sessionId: 'a', isVisible } }));
+    }
+    expect(container.closing).toBe(false);
+    expect(order).toEqual([]);
+
+    await act(async () => fixture.close('a'));
+
+    expect(order).toEqual(['cleanup:a', 'dispose', 'native:a']);
+  });
+
+  it('acknowledges a close before the first commit exactly once after disposal', async () => {
+    const order: string[] = [];
+    const fixture = createFixture(order);
+    renderHost(fixture.runtime, order);
+    await act(async () => {
+      fixture.open('app', 'a');
+      initContainer({ appName: 'app' }, undefined);
+      bindSession(getCopy('app@1')!, 'a');
+      createContainerRuntime('app@1').dispose(async () => {
+        await Promise.resolve();
+        order.push('dispose');
+      });
+      fixture.close('a');
+      fixture.close('a');
+      expect(order).toEqual([]);
+    });
+
+    expect(order).toEqual(['dispose', 'native:a']);
+  });
+
+  it('waits for every React root before starting synchronous disposal', async () => {
+    const order: string[] = [];
+    const fixture = createFixture(order);
+    renderHost(fixture.runtime, order);
+    renderHost(fixture.runtime, order);
+    const container = openContainer(fixture, 'app@1');
+    const disposeApp = vi.fn();
+    getMicroFrontendRuntimeContext().dispose('app', disposeApp);
+    container.dispose(() => {
+      order.push('dispose');
+    });
+
+    await act(async () => fixture.close('a'));
+
+    expect(order).toEqual(['cleanup:a', 'cleanup:a', 'dispose', 'native:a']);
+    expect(disposeApp).toHaveBeenCalledOnce();
+  });
+
+  it('finishes React cleanup when the host unmounts in the same commit as close', async () => {
+    const order: string[] = [];
+    const fixture = createFixture(order);
+    const host = renderHost(fixture.runtime, order);
+    const container = openContainer(fixture, 'app@1');
+    container.dispose(() => {
+      order.push('dispose');
+    });
+
+    await act(async () => {
+      fixture.close('a');
+      host.unmount();
+    });
+
+    expect(order).toEqual(['cleanup:a', 'dispose', 'native:a']);
+  });
+
+  it('can cancel a queued callback while another callback is running', async () => {
+    const order: string[] = [];
+    const fixture = createFixture(order);
+    renderHost(fixture.runtime, order);
+    const container = openContainer(fixture, 'app@1');
+    const cancelled = vi.fn();
+    const unregister = container.dispose(cancelled);
+    container.dispose(async () => {
+      await Promise.resolve();
+      unregister();
+    });
+
+    await act(async () => fixture.close('a'));
+
+    expect(cancelled).not.toHaveBeenCalled();
+    expect(order).toEqual(['cleanup:a', 'native:a']);
+  });
+
+  it('keeps native acknowledgments in close order when the same ID reopens during disposal', async () => {
+    const order: string[] = [];
+    const fixture = createFixture(order);
+    renderHost(fixture.runtime, order);
+    const first = openContainer(fixture, 'app@1');
+    let finish!: () => void;
+    first.dispose(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        })
+    );
+    await act(async () => fixture.close('a'));
+
+    const second = openContainer(fixture, 'app@2');
+    second.dispose(() => {
+      order.push('dispose:second');
+    });
+    expect(first.closing).toBe(true);
+    expect(second.closing).toBe(false);
+    await act(async () => fixture.close('a'));
+    expect(order).toEqual(['cleanup:a', 'cleanup:a', 'dispose:second']);
+
+    await act(async () => finish());
+    expect(order).toEqual(['cleanup:a', 'cleanup:a', 'dispose:second', 'native:a', 'native:a']);
+  });
+
+  it.each(['layout', 'passive'])(
+    'waits for React cleanup when a child closes in its first %s effect',
+    async (phase) => {
+      const order: string[] = [];
+      const fixture = createFixture(order);
+      function Child() {
+        useLayoutEffect(() => {
+          if (phase === 'layout') {
+            fixture.close('a');
+          }
+        }, []);
+        useEffect(() => {
+          if (phase === 'passive') {
+            fixture.close('a');
+          }
+          return () => {
+            order.push('cleanup:a');
+          };
+        }, []);
+        return null;
+      }
+      function Host() {
+        const sessions = useMicroFrontendSessions(fixture.runtime);
+        return sessions.length > 0 ? <Child /> : null;
+      }
+      act(() => {
+        create(<Host />);
+      });
+      initContainer({ appName: 'app' }, undefined);
+      bindSession(getCopy('app@1')!, 'a');
+      createContainerRuntime('app@1').dispose(() => {
+        order.push('dispose');
+      });
+
+      await act(async () => fixture.open('app', 'a'));
+
+      expect(order).toEqual(['cleanup:a', 'dispose', 'native:a']);
+    }
+  );
+
+  it('acknowledges sequential uses of an ID without container callbacks', async () => {
+    const order: string[] = [];
+    const fixture = createFixture(order);
+    renderHost(fixture.runtime, order);
+    for (const instanceId of ['app@1', 'app@2']) {
+      openContainer(fixture, instanceId);
+      await act(async () => fixture.close('a'));
+    }
+    expect(order).toEqual(['cleanup:a', 'native:a', 'cleanup:a', 'native:a']);
   });
 });

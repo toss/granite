@@ -11,7 +11,7 @@ import type {
   MicroFrontendSessionState,
 } from '../types';
 import { withPendingSession } from './appInstances';
-import { releaseSession } from './containerRuntime';
+import { disposeSessionContainers, releaseSession } from './containerRuntime';
 import { AppContainerNotFoundError, InvalidAppNameError } from './errors';
 import { getMicroFrontendGlobalContext } from './globalContext';
 import { setEvaluatingBundle } from './instanceIds';
@@ -19,7 +19,7 @@ import { setMicroFrontendLifecycleCallback } from './lifecycle';
 import { installNativeComponentRegistryCompatibility } from './nativeComponentRegistryCompatibility';
 import { parseAppRequest } from './parseAppRequest';
 import { createSessionStore } from './sessionStore';
-import { setSessionUnmountHandler } from './sessionUnmount';
+import { enqueueSessionUnmount, notifySessionUnmounted, setSessionUnmountHandler } from './sessionUnmount';
 
 // eslint-disable-next-line @typescript-eslint/naming-convention -- The React Native bundler defines this exact identifier.
 declare const __DEV__: boolean;
@@ -78,8 +78,6 @@ export function createMicroFrontendRuntimeWithDependencies(
   const sessionListeners = new Set<(sessions: readonly MicroFrontendSessionState[]) => void>();
   const eventListeners = new Set<(event: MicroFrontendSessionEvent) => void>();
   let nativeSubscription: MicroFrontendRuntimeEventSubscription | undefined;
-  // Sessions native has closed whose tree has not unmounted yet. Each is reported to native once.
-  const sessionsAwaitingUnmount = new Set<string>();
   // Session imports run one at a time: a session waits for its instance while that instance initializes.
   let sessionImports: Promise<void> = Promise.resolve();
 
@@ -99,22 +97,32 @@ export function createMicroFrontendRuntimeWithDependencies(
         }
         case 'openApp':
         case 'closeApp':
-        case 'sessionVisibilityChanged':
+        case 'sessionVisibilityChanged': {
+          const closing =
+            parsedEvent.name === 'closeApp' ? sessionStore.getLifetime(parsedEvent.params.sessionId) : undefined;
           if (sessionStore.applyEvent(parsedEvent)) {
             if (parsedEvent.name === 'openApp') {
               openPendingHostComponentSession(parsedEvent.params.sessionId);
             }
-            if (parsedEvent.name === 'closeApp') {
-              // Closed sessions cannot import from their copies again. Drop the lookup even if React
-              // never committed the session. Teardown can still read its original owner via getSessionId().
-              releaseSession(runtime, parsedEvent.params.sessionId);
-              sessionsAwaitingUnmount.add(parsedEvent.params.sessionId);
-              closePendingHostComponentSession(parsedEvent.params.sessionId);
+            if (closing != null) {
+              closePendingHostComponentSession(closing.sessionId);
+              enqueueSessionUnmount(runtime, closing);
+              if (releaseSession(closing)) {
+                // A session closed before React committed it, or after the last host detached.
+                const disposal = disposeSessionContainers(closing);
+                const report = () => notifySessionUnmounted(runtime, closing);
+                if (disposal == null) {
+                  report();
+                } else {
+                  void disposal.then(report);
+                }
+              }
             }
             notifyListeners(sessionListeners, sessionStore.getSessions());
           }
           notifyListeners(eventListeners, parsedEvent);
           return;
+        }
         default: {
           const exhaustiveEvent: never = parsedEvent;
           return exhaustiveEvent;
@@ -187,20 +195,22 @@ export function createMicroFrontendRuntimeWithDependencies(
       const { appName } = parseAppRequest(request);
       const sessionId = options?.sessionId;
       const importSessionModule = dependencies.registry.importSessionModule;
-      if (sessionId == null || importSessionModule == null) {
+      const owner = sessionId == null ? undefined : sessionStore.getLifetime(sessionId);
+      if (sessionId == null || owner == null || importSessionModule == null) {
         await preloadApp(appName);
         return dependencies.registry.importModule<TModule>(request);
       }
       const run = async (): Promise<TModule> => {
-        const isOpen = () => sessionStore.getSessions().some((session) => session.sessionId === sessionId);
+        const isOpen = () => sessionStore.getLifetime(sessionId) === owner;
         try {
           // An evaluation that starts now belongs to this session from its first module on.
           await withPendingSession(appName, sessionId, () => preloadApp(appName));
           return importSessionModule<TModule>(request, { sessionId, isOpen });
         } finally {
           // An in-flight evaluation can register a copy after its session has already closed.
-          if (!isOpen()) {
-            releaseSession(runtime, sessionId);
+          // Imports are serialized. A reopened session cannot claim the previous evaluation.
+          if (!isOpen() && releaseSession(owner)) {
+            void disposeSessionContainers(owner);
           }
         }
       };
@@ -229,9 +239,7 @@ export function createMicroFrontendRuntimeWithDependencies(
 
   setMicroFrontendLifecycleCallback(runtime, dependencies.onLifecycleEvent);
   setSessionUnmountHandler(runtime, (sessionId) => {
-    if (sessionsAwaitingUnmount.delete(sessionId)) {
-      dependencies.nativeRuntime.sessionDidUnmount?.(sessionId);
-    }
+    dependencies.nativeRuntime.sessionDidUnmount?.(sessionId);
   });
 
   return runtime;

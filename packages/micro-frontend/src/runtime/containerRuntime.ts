@@ -1,5 +1,7 @@
+import type { MicroFrontendSessionState } from '../types';
 import { getCopy, releaseSessionCopies, type AppCopy } from './appInstances';
 import type { AppDisposeCallback } from './registry';
+import { sessionLifetime } from './sessionStore';
 
 /** Runtime for one remote container, available as `__GRANITE_MICRO_FRONTEND__` inside its bundle. */
 export interface MicroFrontendContainerRuntime {
@@ -13,34 +15,31 @@ type Callbacks = Set<AppDisposeCallback>;
 const callbacks = new WeakMap<AppCopy, Callbacks>();
 
 interface SessionDisposal {
-  groups: Callbacks[];
-  running?: Promise<void>;
+  readonly readers: Set<object>;
+  readonly groups: Callbacks[];
+  closed: boolean;
 }
 
-// Multiple session readers share one cleanup queue per runtime.
-const hosts = new WeakMap<object, { readers: number; sessions: Map<string, SessionDisposal> }>();
+const disposals = new WeakMap<MicroFrontendSessionState, SessionDisposal>();
 
-export function observeContainerDisposals(runtime: object) {
-  const host = hosts.get(runtime) ?? { readers: 0, sessions: new Map<string, SessionDisposal>() };
-  hosts.set(runtime, host);
-  host.readers++;
-  return () => {
-    host.readers--;
-    if (host.readers === 0) {
-      // No React reader remains to flush callbacks for sessions that already closed.
-      for (const id of host.sessions.keys()) {
-        void disposeSessionContainers(runtime, id);
-      }
-      hosts.delete(runtime);
-    }
-  };
-}
-
-export function markSessionMounted(runtime: object, sessionId: string): void {
-  const sessions = hosts.get(runtime)?.sessions;
-  if (sessions != null && !sessions.has(sessionId)) {
-    sessions.set(sessionId, { groups: [] });
+function getOrCreateDisposal(session: MicroFrontendSessionState): SessionDisposal {
+  const lifetime = sessionLifetime(session);
+  let pending = disposals.get(lifetime);
+  if (pending == null) {
+    pending = { readers: new Set(), groups: [], closed: false };
+    disposals.set(lifetime, pending);
   }
+  return pending;
+}
+
+export function markSessionMounted(session: MicroFrontendSessionState, reader: object): void {
+  getOrCreateDisposal(session).readers.add(reader);
+}
+
+/** Only the last reader to remove a closed tree owns its cleanup and native notification. */
+export function removeSessionReader(session: MicroFrontendSessionState, reader: object): boolean {
+  const pending = disposals.get(sessionLifetime(session));
+  return pending != null && pending.readers.delete(reader) && pending.readers.size === 0 && pending.closed;
 }
 
 /** Capture the instance ID at evaluation time, even if a preload has no session yet. */
@@ -68,40 +67,35 @@ export function createContainerRuntime(instanceId: string): MicroFrontendContain
   });
 }
 
-/** Release module references now and defer mounted sessions' cleanup until React has removed their trees. */
-export function releaseSession(runtime: object, sessionId: string): void {
-  const pending = hosts.get(runtime)?.sessions.get(sessionId);
-  releaseSessionCopies(sessionId, (copy) => {
+/** Release the module graph now. Return true when there is no React tree to wait for. */
+export function releaseSession(session: MicroFrontendSessionState): boolean {
+  const pending = getOrCreateDisposal(session);
+  pending.closed = true;
+  releaseSessionCopies(session.sessionId, (copy) => {
     const registered = callbacks.get(copy);
     callbacks.delete(copy);
-    if (registered == null || registered.size === 0) {
-      return;
-    }
-    if (pending != null && pending.running == null) {
+    if (registered != null && registered.size !== 0) {
       pending.groups.push(registered);
-    } else {
-      void runCallbacks([registered]);
     }
   });
+  return pending.readers.size === 0;
 }
 
-export function disposeSessionContainers(runtime: object, sessionId: string): Promise<void> | undefined {
-  const sessions = hosts.get(runtime)?.sessions;
-  const pending = sessions?.get(sessionId);
-  if (pending == null || pending.groups.length === 0) {
-    sessions?.delete(sessionId);
-    return undefined;
-  }
-  // Every reader must await the same work before reporting unmount to native.
-  pending.running ??= runCallbacks(pending.groups).finally(() => sessions?.delete(sessionId));
-  return pending.running;
+export function disposeSessionContainers(session: MicroFrontendSessionState): Promise<void> | undefined {
+  const lifetime = sessionLifetime(session);
+  const pending = disposals.get(lifetime);
+  disposals.delete(lifetime);
+  return pending != null && pending.groups.length > 0 ? runCallbacks(pending.groups) : undefined;
 }
 
 async function runCallbacks(groups: Callbacks[]): Promise<void> {
   for (const group of groups.reverse()) {
     const pending = Array.from(group).reverse();
-    group.clear();
     for (const callback of pending) {
+      // An earlier async callback may unregister a callback that has not started yet.
+      if (!group.delete(callback)) {
+        continue;
+      }
       try {
         await callback();
       } catch (error) {

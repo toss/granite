@@ -396,8 +396,13 @@ during its own teardown.
 - A preloaded container keeps its registrations when a session claims it.
 - On close, `closing` becomes true. For a mounted session, Granite runs
   callbacks once in reverse registration order after React cleanup and waits
-  for them to settle before reporting the unmount to native. A failed callback
-  is logged and the remaining callbacks still run.
+  for them to settle before reporting the unmount to native. If multiple React
+  roots render the session, cleanup waits for all of them. You can unregister
+  a callback until it starts. A failed callback is logged and the remaining
+  callbacks still run.
+- Use a unique session ID for each destination. If an ID is reused after close,
+  the JS runtime tracks the new session separately and reports unmounts for
+  that ID to native in close order.
 - If the session never mounted, cleanup starts on close. Registering a
   callback after the container has been released runs it immediately.
 
@@ -490,12 +495,12 @@ is internal runtime plumbing.
 
 Native emits the following events:
 
-| Event                      | Required params                                | Meaning                                                                                                                                                                                                         |
-| -------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `preloadApp`               | `appName`                                      | Warm an app.                                                                                                                                                                                                    |
-| `openApp`                  | `sessionId`, `appName`, `scheme`, `isVisible?` | Create the session's React tree. Only Android sends `isVisible`; without it the session starts hidden.                                                                                                          |
-| `sessionVisibilityChanged` | `sessionId`, `isVisible`                       | Update presentation visibility from native lifecycle.                                                                                                                                                           |
-| `closeApp`                 | `sessionId`                                    | Remove the session tree and release its container binding. Run container cleanup for that session and app-level cleanup for the last session of the app.                                                        |
+| Event                      | Required params                                | Meaning                                                                                                                                                  |
+| -------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `preloadApp`               | `appName`                                      | Warm an app.                                                                                                                                             |
+| `openApp`                  | `sessionId`, `appName`, `scheme`, `isVisible?` | Create the session's React tree. Only Android sends `isVisible`; without it the session starts hidden.                                                   |
+| `sessionVisibilityChanged` | `sessionId`, `isVisible`                       | Update presentation visibility from native lifecycle.                                                                                                    |
+| `closeApp`                 | `sessionId`                                    | Remove the session tree and release its container binding. Run container cleanup for that session and app-level cleanup for the last session of the app. |
 
 Events emitted before JavaScript subscribes are queued. Event delivery starts
 after the runtime installs its first listener.

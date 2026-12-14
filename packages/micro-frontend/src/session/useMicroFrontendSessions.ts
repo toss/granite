@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
-import { disposeSessionContainers, markSessionMounted, observeContainerDisposals } from '../runtime/containerRuntime';
+import { useCallback, useEffect, useInsertionEffect, useMemo, useSyncExternalStore } from 'react';
+import { disposeSessionContainers, markSessionMounted, removeSessionReader } from '../runtime/containerRuntime';
 import { emitMicroFrontendLifecycleEvent } from '../runtime/lifecycle';
 import { disposeAppResources } from '../runtime/registry';
+import { sessionLifetime } from '../runtime/sessionStore';
 import { notifySessionUnmounted } from '../runtime/sessionUnmount';
 import type {
   MicroFrontendLifecycleEvent,
@@ -19,65 +20,93 @@ export function useMicroFrontendSessions(
 ): readonly MicroFrontendSessionState[] {
   const subscribe = useCallback((listener: () => void) => runtime.onSessionsChanged(listener).remove, [runtime]);
   const sessions = useSyncExternalStore(subscribe, runtime.getSessions);
-  const previousSessionsRef = useRef(INITIAL_SESSIONS);
+  const reader = useMemo(() => ({ runtime, sessions: INITIAL_SESSIONS, detached: false }), [runtime]);
 
-  useEffect(() => observeContainerDisposals(runtime), [runtime]);
+  // Register only committed trees, before a child layout or passive effect can close its own session.
+  useInsertionEffect(() => {
+    sessions.forEach((session) => markSessionMounted(session, reader));
+  }, [reader, sessions]);
 
-  useEffect(() => {
-    const previousSessions = previousSessionsRef.current;
-    previousSessionsRef.current = sessions;
-    const activeSessionIds = new Set(sessions.map(({ sessionId }) => sessionId));
-    const activeAppNames = new Set(sessions.map(({ appName }) => appName));
-    const mountedSessions = sessions.filter(
-      ({ sessionId }) => !previousSessions.some((previousSession) => previousSession.sessionId === sessionId)
-    );
-    const inactiveSessions = previousSessions.filter(({ sessionId }) => !activeSessionIds.has(sessionId));
-    const inactiveAppNames = new Set(
-      inactiveSessions.map(({ appName }) => appName).filter((appName) => !activeAppNames.has(appName))
-    );
+  // Strict Mode can replay passive effects without actually removing the host.
+  useInsertionEffect(
+    () => () => {
+      reader.detached = true;
+    },
+    [reader]
+  );
 
-    sessions.forEach(({ sessionId }) => markSessionMounted(runtime, sessionId));
-    mountedSessions.forEach((session) => {
-      emitMicroFrontendLifecycleEvent(runtime, createLifecycleEvent('mounted', session, sessions));
-    });
-
-    const appDisposals = new Map<string, Promise<void>>(
-      Array.from(
-        inactiveAppNames,
-        (appName) =>
-          [
-            appName,
-            disposeAppResources(appName).catch((error) => {
-              console.error(`Failed to dispose micro-frontend app resources for '${appName}'`, error);
-            }),
-          ] as const
-      )
-    );
-
-    // This effect runs after every cleanup of the subtrees this commit removed, so the closed sessions' teardown
-    // is done. When the last session of an app closes, the app's dispose callbacks are part of that teardown, so
-    // the session is reported after they settle. Native may then release what the session owned.
-    inactiveSessions.forEach((session) => {
-      const appDisposal = appDisposals.get(session.appName);
-      const containerDisposal = disposeSessionContainers(runtime, session.sessionId);
-      const disposal = containerDisposal == null ? appDisposal : Promise.all([containerDisposal, appDisposal]);
-      if (disposal == null) {
-        notifySessionUnmounted(runtime, session.sessionId);
-        emitMicroFrontendLifecycleEvent(runtime, createLifecycleEvent('unmounted', session, sessions));
+  useEffect(
+    () => () => {
+      if (!reader.detached) {
         return;
       }
+      const removed = reader.sessions.filter((session) => removeSessionReader(session, reader));
+      reader.sessions = INITIAL_SESSIONS;
+      if (removed.length > 0) {
+        // The parent's passive cleanup runs before its children's. Let this flush finish first.
+        void Promise.resolve().then(() => finishUnmounts(reader.runtime, removed));
+      }
+    },
+    [reader]
+  );
 
-      void disposal.then(() => {
-        notifySessionUnmounted(runtime, session.sessionId);
-        emitMicroFrontendLifecycleEvent(
-          runtime,
-          createLifecycleEvent('unmounted', session, previousSessionsRef.current)
-        );
-      });
+  useEffect(() => {
+    const previousSessions = reader.sessions;
+    reader.sessions = sessions;
+    const active = new Set(sessions.map(sessionLifetime));
+    const previous = new Set(previousSessions.map(sessionLifetime));
+    const inactiveSessions = previousSessions.filter(
+      (session) => !active.has(sessionLifetime(session)) && removeSessionReader(session, reader)
+    );
+    sessions.forEach((session) => {
+      if (!previous.has(sessionLifetime(session))) {
+        emitMicroFrontendLifecycleEvent(runtime, createLifecycleEvent('mounted', session, sessions));
+      }
     });
-  }, [runtime, sessions]);
+    finishUnmounts(runtime, inactiveSessions);
+  }, [reader, runtime, sessions]);
 
   return sessions;
+}
+
+function finishUnmounts(
+  runtime: Pick<MicroFrontendRuntimeApi, 'getSessions'>,
+  inactiveSessions: readonly MicroFrontendSessionState[]
+) {
+  if (inactiveSessions.length === 0) {
+    return;
+  }
+  const activeAppNames = new Set(runtime.getSessions().map(({ appName }) => appName));
+  const inactiveAppNames = new Set(
+    inactiveSessions.map(({ appName }) => appName).filter((name) => !activeAppNames.has(name))
+  );
+  const appDisposals = new Map<string, Promise<void>>(
+    Array.from(
+      inactiveAppNames,
+      (appName) =>
+        [
+          appName,
+          disposeAppResources(appName).catch((error) => {
+            console.error(`Failed to dispose micro-frontend app resources for '${appName}'`, error);
+          }),
+        ] as const
+    )
+  );
+
+  inactiveSessions.forEach((session) => {
+    const appDisposal = appDisposals.get(session.appName);
+    const containerDisposal = disposeSessionContainers(session);
+    const disposal = containerDisposal == null ? appDisposal : Promise.all([containerDisposal, appDisposal]);
+    const report = () => {
+      notifySessionUnmounted(runtime, session);
+      emitMicroFrontendLifecycleEvent(runtime, createLifecycleEvent('unmounted', session, runtime.getSessions()));
+    };
+    if (disposal == null) {
+      report();
+    } else {
+      void disposal.then(report);
+    }
+  });
 }
 
 function createLifecycleEvent(
