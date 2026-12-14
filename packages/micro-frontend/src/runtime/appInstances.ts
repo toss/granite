@@ -51,11 +51,12 @@ export function sessionIdOf(instanceId: string): string | undefined {
 }
 
 /** Drop the module graph but preserve the original owner for late calls to getSessionId(). */
-export function releaseSessionCopies(sessionId: string): void {
+export function releaseSessionCopies(sessionId: string, onRelease?: (copy: AppCopy) => void): void {
   for (const [instanceId, copy] of copies) {
     if (copy.sessionId === sessionId) {
       delete copy.container;
       copies.delete(instanceId);
+      onRelease?.(copy);
     }
   }
 }

@@ -3,11 +3,15 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useMicroFrontendSessions } from './useMicroFrontendSessions';
 import { resetPendingHostComponentStoreForTest } from '../host/pendingHostComponentStore';
+import { bindSession, getCopy, resetAppCopies } from '../runtime/appInstances';
+import { containerLifecycle } from '../runtime/containerDisposal';
+import { initContainer } from '../runtime/containerInit';
 import {
   createMicroFrontendRuntimeWithDependencies,
   type NativeMicroFrontendRuntime,
   type NativeMicroFrontendRuntimeEvent,
 } from '../runtime/createMicroFrontendRuntime';
+import { resetInstanceIds } from '../runtime/instanceIds';
 import { parseNativeRuntimeEvent } from '../runtime/parseNativeRuntimeEvent';
 import { getMicroFrontendRuntimeContext, microFrontendModuleRegistry } from '../runtime/registry';
 import type { MicroFrontendRuntimeApi } from '../types';
@@ -83,6 +87,85 @@ describe('useMicroFrontendSessions session unmount', () => {
   beforeEach(() => {
     Reflect.deleteProperty(globalThis, '__MICRO_FRONTEND__');
     resetPendingHostComponentStoreForTest();
+    resetInstanceIds();
+    resetAppCopies();
+  });
+
+  it('disposes only the closed container after React cleanup and before native release', async () => {
+    const order: string[] = [];
+    const fixture = createFixture(order);
+    renderHost(fixture.runtime, order);
+    const lifecycles: ReturnType<typeof containerLifecycle>[] = [];
+    for (const id of ['a', 'b']) {
+      // Register during preload, before a session claims this instance.
+      initContainer({ appName: 'app' }, undefined, (lifecycle: ReturnType<typeof containerLifecycle>) => {
+        lifecycles.push(lifecycle);
+        const off = lifecycle.dispose(() => {
+          order.push('unregistered');
+        });
+        off();
+        lifecycle.dispose(async () => {
+          await Promise.resolve();
+          order.push('disposed:' + id);
+        });
+      });
+      act(() => fixture.open('app', id));
+      bindSession(getCopy('app@' + lifecycles.length)!, id);
+    }
+    await act(async () => fixture.close('a'));
+    expect(order).toEqual(['cleanup:a', 'disposed:a', 'native:a']);
+    expect(lifecycles.map((lifecycle) => lifecycle.closing)).toEqual([true, false]);
+    await act(async () => fixture.close('a'));
+    await act(async () => fixture.close('b'));
+    expect(order).toEqual(['cleanup:a', 'disposed:a', 'native:a', 'cleanup:b', 'disposed:b', 'native:b']);
+  });
+
+  it('awaits disposal once across multiple session readers and isolates errors', async () => {
+    const order: string[] = [];
+    const fixture = createFixture(order);
+    renderHost(fixture.runtime, order);
+    renderHost(fixture.runtime, order);
+    act(() => fixture.open('app', 'a'));
+    initContainer({ appName: 'app' }, undefined);
+    bindSession(getCopy('app@1')!, 'a');
+    act(() => fixture.open('other', 'b'));
+    const lifecycle = containerLifecycle('app@1');
+    lifecycle.dispose(async () => {
+      await Promise.resolve();
+      order.push('disposed');
+    });
+    const error = new Error('failure');
+    lifecycle.dispose(() => {
+      throw error;
+    });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await act(async () => fixture.close('a'));
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('container'), error);
+      expect(order).toEqual(['cleanup:a', 'cleanup:a', 'disposed', 'native:a']);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('releases a detached host on close and runs late registrations immediately', async () => {
+    const order: string[] = [];
+    const fixture = createFixture(order, { withSessionDidUnmount: false });
+    const host = renderHost(fixture.runtime, order);
+    act(() => fixture.open('app', 'a'));
+    initContainer({ appName: 'app' }, undefined);
+    bindSession(getCopy('app@1')!, 'a');
+    const lifecycle = containerLifecycle('app@1');
+    lifecycle.dispose(() => {
+      order.push('disposed');
+    });
+    host.unmount();
+    expect(order).toEqual(['cleanup:a']);
+    fixture.close('a');
+    lifecycle.dispose(() => {
+      order.push('late');
+    });
+    expect(order).toEqual(['cleanup:a', 'disposed', 'late']);
   });
 
   it('reports a closed session to native after its tree has run its cleanups', () => {

@@ -167,11 +167,11 @@ function containerInit(appNameValue: string): Plugin {
   const appName = JSON.stringify(appNameValue);
   const prefix =
     '(function(__graniteBody){if(globalThis.__GRANITE_DEFERRED_EVAL__===true){globalThis.__GRANITE_DEFERRED_EVAL__=__graniteBody;}else{__graniteBody(undefined);}})(function __graniteRun(__graniteEval){' +
-    'var __graniteContext=globalThis.__MICRO_FRONTEND__;' +
+    'var __GRANITE_MICRO_FRONTEND__,__graniteContext=globalThis.__MICRO_FRONTEND__;' +
     'if(__graniteEval!=null&&__graniteEval.instanceOf==null&&__graniteContext!=null&&typeof __graniteContext.defineContainer==="function")' +
     `{__graniteContext.defineContainer({instanceId:__graniteEval.instanceId!=null?__graniteEval.instanceId:__graniteEval.evalId,sourceUrl:__graniteEval.sourceUrl,appName:${appName}},__graniteRun);}` +
     'var __graniteShareScope=__graniteEval!=null&&__graniteContext!=null&&typeof __graniteContext.initContainer==="function"' +
-    `?__graniteContext.initContainer({instanceId:__graniteEval.instanceId!=null?__graniteEval.instanceId:__graniteEval.evalId,sourceUrl:__graniteEval.sourceUrl,appName:${appName}}):undefined;`;
+    `?__graniteContext.initContainer({instanceId:__graniteEval.instanceId!=null?__graniteEval.instanceId:__graniteEval.evalId,sourceUrl:__graniteEval.sourceUrl,appName:${appName}},function(lifecycle){__GRANITE_MICRO_FRONTEND__=lifecycle;}):undefined;`;
   return {
     name: 'granite:micro-frontend:container-init',
     renderChunk(code) {

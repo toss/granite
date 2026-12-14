@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { disposeSessionContainers, markSessionMounted, observeContainerDisposals } from '../runtime/containerDisposal';
 import { emitMicroFrontendLifecycleEvent } from '../runtime/lifecycle';
 import { disposeAppResources } from '../runtime/registry';
 import { notifySessionUnmounted } from '../runtime/sessionUnmount';
@@ -20,6 +21,8 @@ export function useMicroFrontendSessions(
   const sessions = useSyncExternalStore(subscribe, runtime.getSessions);
   const previousSessionsRef = useRef(INITIAL_SESSIONS);
 
+  useEffect(() => observeContainerDisposals(runtime), [runtime]);
+
   useEffect(() => {
     const previousSessions = previousSessionsRef.current;
     previousSessionsRef.current = sessions;
@@ -33,6 +36,7 @@ export function useMicroFrontendSessions(
       inactiveSessions.map(({ appName }) => appName).filter((appName) => !activeAppNames.has(appName))
     );
 
+    sessions.forEach(({ sessionId }) => markSessionMounted(runtime, sessionId));
     mountedSessions.forEach((session) => {
       emitMicroFrontendLifecycleEvent(runtime, createLifecycleEvent('mounted', session, sessions));
     });
@@ -55,13 +59,15 @@ export function useMicroFrontendSessions(
     // the session is reported after they settle. Native may then release what the session owned.
     inactiveSessions.forEach((session) => {
       const appDisposal = appDisposals.get(session.appName);
-      if (appDisposal == null) {
+      const containerDisposal = disposeSessionContainers(runtime, session.sessionId);
+      const disposal = containerDisposal == null ? appDisposal : Promise.all([containerDisposal, appDisposal]);
+      if (disposal == null) {
         notifySessionUnmounted(runtime, session.sessionId);
         emitMicroFrontendLifecycleEvent(runtime, createLifecycleEvent('unmounted', session, sessions));
         return;
       }
 
-      void appDisposal.then(() => {
+      void disposal.then(() => {
         notifySessionUnmounted(runtime, session.sessionId);
         emitMicroFrontendLifecycleEvent(
           runtime,

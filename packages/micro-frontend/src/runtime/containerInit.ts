@@ -1,4 +1,5 @@
 import { getCopy, recordCopy } from './appInstances';
+import { containerLifecycle } from './containerDisposal';
 import { getMicroFrontendGlobalContext } from './globalContext';
 import { instanceIdForContainer } from './instanceIds';
 
@@ -83,18 +84,22 @@ export function installContainerInit(hook: BeforeInitContainerHook | undefined):
     configurable: true,
     enumerable: false,
     writable: false,
-    value: (value: unknown): MicroFrontendShareScope | undefined => initContainer(value, hook),
+    value: (value: unknown, receiveLifecycle?: unknown) => initContainer(value, hook, receiveLifecycle),
   });
 }
 
 export function initContainer(
   value: unknown,
-  hook: BeforeInitContainerHook | undefined
+  hook: BeforeInitContainerHook | undefined,
+  receiveLifecycle?: unknown
 ): MicroFrontendShareScope | undefined {
   const container = toContainer(value);
   if (container == null) {
     // Not an evaluation argument from a known native evaluator: behave exactly like an unwrapped bundle.
     return undefined;
+  }
+  if (typeof receiveLifecycle === 'function') {
+    receiveLifecycle(containerLifecycle(container.instanceId));
   }
   const shareScope = hostShareScope();
   const result = hook?.({ container, shareScope });

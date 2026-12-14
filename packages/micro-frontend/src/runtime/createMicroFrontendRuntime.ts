@@ -10,7 +10,8 @@ import type {
   MicroFrontendSessionEvent,
   MicroFrontendSessionState,
 } from '../types';
-import { releaseSessionCopies, withPendingSession } from './appInstances';
+import { withPendingSession } from './appInstances';
+import { releaseSession } from './containerDisposal';
 import { AppContainerNotFoundError, InvalidAppNameError } from './errors';
 import { getMicroFrontendGlobalContext } from './globalContext';
 import { setEvaluatingBundle } from './instanceIds';
@@ -106,7 +107,7 @@ export function createMicroFrontendRuntimeWithDependencies(
             if (parsedEvent.name === 'closeApp') {
               // Closed sessions cannot import from their copies again. Drop the lookup even if React
               // never committed the session. Teardown can still read its original owner via getSessionId().
-              releaseSessionCopies(parsedEvent.params.sessionId);
+              releaseSession(runtime, parsedEvent.params.sessionId);
               sessionsAwaitingUnmount.add(parsedEvent.params.sessionId);
               closePendingHostComponentSession(parsedEvent.params.sessionId);
             }
@@ -199,7 +200,7 @@ export function createMicroFrontendRuntimeWithDependencies(
         } finally {
           // An in-flight evaluation can register a copy after its session has already closed.
           if (!isOpen()) {
-            releaseSessionCopies(sessionId);
+            releaseSession(runtime, sessionId);
           }
         }
       };
