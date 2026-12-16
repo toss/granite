@@ -319,18 +319,17 @@ const runtime = createMicroFrontendRuntime({
 });
 ```
 
-`mounted` is emitted after the session is committed to React state. `unmounted`
-is emitted after the session is removed. When the session was the app's last
-active session, Granite waits for the app's registered dispose callbacks before
-emitting `unmounted`. Callback failures are reported without interrupting the
-session lifecycle.
+Granite emits `mounted` after React commits the session. When React removes
+the session, Granite waits for its container cleanup and, for the last session
+of an app, its app-level cleanup before emitting `unmounted`.
 
-Remote code can register an idempotent callback for explicit app-level resource
-cleanup:
+## App cleanup
+
+Use app-level cleanup for resources shared across all sessions of an app.
 
 ```ts
 globalThis.__MICRO_FRONTEND__.dispose(() => {
-  queryClient.clear();
+  sharedQueryClient.clear();
 });
 ```
 
@@ -339,13 +338,73 @@ Granite's common `transformer.transformSync` source path, which is used by both
 Metro and Mpack. When `closeApp(sessionId)` removes an app's last live session,
 the session owner invokes all callbacks registered for that app. Callbacks stay
 registered, so a reopened app invokes them again on its next last close.
-The `disposeAppResources` helper that runs those callbacks is internal lifecycle
-machinery and is not part of this package's public exports. Closing a session
-releases only its React state and native binding: the successful evaluation,
-paired container, exposed modules, shared modules, and pending app routes remain
-cached for the lifetime of the JavaScript runtime, so reopening the app does not
-load or evaluate its bundle again. Failed evaluation still removes its partial
-registration so a later request can retry.
+
+Closing a session removes its container from the session registry. Other
+sessions and unused preloads keep their instances. A later session takes an
+unused preload or creates a fresh instance from the cached definition.
+Imports without a session ID still resolve to the first container. Code that
+runs after close can still read the original owner through `getSessionId()`.
+
+## Container runtime
+
+Each remote evaluation has its own `__GRANITE_MICRO_FRONTEND__` binding.
+It gives remote code access to the current container's runtime, including
+during preload. Declare it locally and use a `typeof` guard for older hosts
+and standalone execution.
+
+### Container cleanup
+
+Use `__GRANITE_MICRO_FRONTEND__.dispose()` for resources owned by one
+container. If two screens open the same app, closing one screen leaves the
+other screen's subscriptions intact.
+
+```ts
+import type { MicroFrontendContainerRuntime } from '@granite-js/micro-frontend';
+import { AppState, type AppStateStatus } from 'react-native';
+
+declare const __GRANITE_MICRO_FRONTEND__: MicroFrontendContainerRuntime | undefined;
+
+export function watchAppState(onChange: (state: AppStateStatus) => void) {
+  const subscription = AppState.addEventListener('change', onChange);
+  let active = true;
+
+  function unsubscribe() {
+    if (active) {
+      active = false;
+      subscription.remove();
+    }
+  }
+
+  if (typeof __GRANITE_MICRO_FRONTEND__ === 'undefined') {
+    // Older hosts rely on the caller to stop the subscription.
+    return unsubscribe;
+  }
+
+  const unregister = __GRANITE_MICRO_FRONTEND__.dispose(unsubscribe);
+  return () => {
+    unregister();
+    unsubscribe();
+  };
+}
+```
+
+Call the function returned by `watchAppState` to stop listening early.
+`unregister()` cancels the pending cleanup. `unsubscribe()` removes the
+listener. When the binding is unavailable, the caller must stop listening
+during its own teardown.
+
+- A preloaded container keeps its registrations when a session claims it.
+- On close, `closing` becomes true. For a mounted session, Granite runs
+  callbacks once in reverse registration order after React cleanup and waits
+  for them to settle before reporting the unmount to native. If multiple React
+  roots render the session, cleanup waits for all of them. You can unregister
+  a callback until it starts. A failed callback is logged and the remaining
+  callbacks still run.
+- Use a unique session ID for each destination. If an ID is reused after close,
+  the JS runtime tracks the new session separately and reports unmounts for
+  that ID to native in close order.
+- If the session never mounted, cleanup starts on close. Registering a
+  callback after the container has been released runs it immediately.
 
 ## Session rendering
 
@@ -436,12 +495,12 @@ is internal runtime plumbing.
 
 Native emits the following events:
 
-| Event                      | Required params                                | Meaning                                                                                                                                                                                                         |
-| -------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `preloadApp`               | `appName`                                      | Warm an app.                                                                                                                                                                                                    |
-| `openApp`                  | `sessionId`, `appName`, `scheme`, `isVisible?` | Create the session's React tree. Only Android sends `isVisible`; without it the session starts hidden.                                                                                                          |
-| `sessionVisibilityChanged` | `sessionId`, `isVisible`                       | Update presentation visibility from native lifecycle.                                                                                                                                                           |
-| `closeApp`                 | `sessionId`                                    | Remove the session tree and binding. If this was the app's last live session, run its registered dispose callbacks while retaining the evaluated app, registry entries, shared modules, and pending app routes. |
+| Event                      | Required params                                | Meaning                                                                                                                                                  |
+| -------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `preloadApp`               | `appName`                                      | Warm an app.                                                                                                                                             |
+| `openApp`                  | `sessionId`, `appName`, `scheme`, `isVisible?` | Create the session's React tree. Only Android sends `isVisible`; without it the session starts hidden.                                                   |
+| `sessionVisibilityChanged` | `sessionId`, `isVisible`                       | Update presentation visibility from native lifecycle.                                                                                                    |
+| `closeApp`                 | `sessionId`                                    | Remove the session tree and release its container binding. Run container cleanup for that session and app-level cleanup for the last session of the app. |
 
 Events emitted before JavaScript subscribes are queued. Event delivery starts
 after the runtime installs its first listener.

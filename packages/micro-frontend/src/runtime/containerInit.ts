@@ -1,4 +1,5 @@
-import { sessionIdOf, recordCopy } from './appInstances';
+import { getCopy, recordCopy } from './appInstances';
+import { createContainerRuntime } from './containerRuntime';
 import { getMicroFrontendGlobalContext } from './globalContext';
 import { instanceIdForContainer } from './instanceIds';
 
@@ -72,7 +73,8 @@ function toContainer(value: unknown): MicroFrontendContainer | undefined {
   const instanceId = instanceIdForContainer(appName, Reflect.get(value, 'instanceId') ?? Reflect.get(value, 'evalId'));
   const source = typeof sourceUrl === 'string' ? sourceUrl : undefined;
   recordCopy(instanceId, appName, source);
-  return Object.freeze({ instanceId, appName, sourceUrl: source, getSessionId: () => sessionIdOf(instanceId) });
+  const copy = getCopy(instanceId);
+  return Object.freeze({ instanceId, appName, sourceUrl: source, getSessionId: () => copy?.sessionId });
 }
 
 /** Installs (or clears) the host's hook. Without a hook every container uses the host's share scope. */
@@ -82,18 +84,22 @@ export function installContainerInit(hook: BeforeInitContainerHook | undefined):
     configurable: true,
     enumerable: false,
     writable: false,
-    value: (value: unknown): MicroFrontendShareScope | undefined => initContainer(value, hook),
+    value: (value: unknown, receiveRuntime?: unknown) => initContainer(value, hook, receiveRuntime),
   });
 }
 
 export function initContainer(
   value: unknown,
-  hook: BeforeInitContainerHook | undefined
+  hook: BeforeInitContainerHook | undefined,
+  receiveRuntime?: unknown
 ): MicroFrontendShareScope | undefined {
   const container = toContainer(value);
   if (container == null) {
     // Not an evaluation argument from a known native evaluator: behave exactly like an unwrapped bundle.
     return undefined;
+  }
+  if (typeof receiveRuntime === 'function') {
+    receiveRuntime(createContainerRuntime(container.instanceId));
   }
   const shareScope = hostShareScope();
   const result = hook?.({ container, shareScope });

@@ -27,6 +27,8 @@ const copies = new Map<string, AppCopy>();
 /** The session that waits for the copy of an app that initializes now. Its copy belongs to it from the start. */
 const pendingSessionIds = new Map<string, string>();
 let createdCopies = 0;
+// Remember only deployment metadata. A newer source wins once its container is ready, even if it later closes.
+const latestReadyByApp = new Map<string, Pick<AppCopy, 'order' | 'sourceUrl'> | undefined>();
 
 /** `initContainer`: a copy's modules are about to run. */
 export function recordCopy(instanceId: string, appName: string, sourceUrl: string | undefined): void {
@@ -37,17 +39,36 @@ export function recordCopy(instanceId: string, appName: string, sourceUrl: strin
   pendingSessionIds.delete(appName);
   createdCopies += 1;
   copies.set(instanceId, { instanceId, appName, sourceUrl, order: createdCopies, sessionId });
+  // A first evaluation may close before attachContainer. It still supports per-session instances.
+  if (!latestReadyByApp.has(appName)) {
+    latestReadyByApp.set(appName, undefined);
+  }
 }
 
-/** The `sessionId` the copy `instanceId` is bound to, or undefined while no session has taken it. */
+/** The `sessionId` of a registered copy, or undefined while no session has taken it or after release. */
 export function sessionIdOf(instanceId: string): string | undefined {
   return copies.get(instanceId)?.sessionId;
+}
+
+/** Drop the module graph but preserve the original owner for late calls to getSessionId(). */
+export function releaseSessionCopies(sessionId: string, onRelease?: (copy: AppCopy) => void): void {
+  for (const [instanceId, copy] of copies) {
+    if (copy.sessionId === sessionId) {
+      delete copy.container;
+      copies.delete(instanceId);
+      onRelease?.(copy);
+    }
+  }
 }
 
 export function attachContainer(instanceId: string, container: AppContainer): void {
   const copy = copies.get(instanceId);
   if (copy != null && copy.container == null) {
     copy.container = container;
+    const latest = latestReadyByApp.get(copy.appName);
+    if (latest == null || latest.order < copy.order) {
+      latestReadyByApp.set(copy.appName, { order: copy.order, sourceUrl: copy.sourceUrl });
+    }
   }
 }
 
@@ -57,6 +78,10 @@ export function getCopy(instanceId: string): AppCopy | undefined {
 
 export function hasCopies(appName: string): boolean {
   return [...copies.values()].some((copy) => copy.appName === appName);
+}
+
+export function hasInitializedApp(appName: string): boolean {
+  return latestReadyByApp.has(appName);
 }
 
 /** Runs `run` while `sessionId` waits for a copy of the app, so the copy that initializes meanwhile is its own. */
@@ -96,11 +121,13 @@ export function findSessionCopy(appName: string, sessionId: string): AppCopy | u
  * stay on an older deployment once a newer one is evaluated. Among those, the oldest wins.
  */
 export function findUnusedCopy(appName: string): AppCopy | undefined {
-  const ready = [...copies.values()].filter((copy) => copy.appName === appName && copy.container != null);
-  const newestSource = [...ready].sort((a, b) => b.order - a.order)[0]?.sourceUrl;
-  return ready
-    .filter((copy) => copy.sessionId == null && copy.sourceUrl === newestSource)
-    .sort((a, b) => a.order - b.order)[0];
+  const sourceUrl = latestReadyByApp.get(appName)?.sourceUrl;
+  for (const copy of copies.values()) {
+    if (copy.appName === appName && copy.container != null && copy.sessionId == null && copy.sourceUrl === sourceUrl) {
+      return copy;
+    }
+  }
+  return undefined;
 }
 
 export function bindSession(copy: AppCopy, sessionId: string): void {
@@ -114,5 +141,6 @@ export function bindSession(copy: AppCopy, sessionId: string): void {
 export function resetAppCopies(): void {
   copies.clear();
   pendingSessionIds.clear();
+  latestReadyByApp.clear();
   createdCopies = 0;
 }

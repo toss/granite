@@ -6,7 +6,7 @@ import {
   resolvePendingHostComponent,
 } from '../host/pendingHostComponentStore';
 import type { MicroFrontendSessionEvent } from '../types';
-import { resetAppCopies } from './appInstances';
+import { getCopy, resetAppCopies } from './appInstances';
 import { installContainerInit, type MicroFrontendContainer } from './containerInit';
 import { defineContainer, removeContainerDefinition } from './containerInstances';
 import {
@@ -69,22 +69,29 @@ function createRuntimeFixture() {
  * A cart bundle built with containerInit(), evaluated by native: the wrapper defines the container on the first
  * evaluation and initializes every instance. Each instance's App answers its instanceId.
  */
-function createCartBundleFixture() {
-  resetInstanceIds();
-  resetAppCopies();
-  removeContainerDefinition('cart');
+function createCartBundleFixture(
+  options: { legacyEvalId?: boolean; onInit?: (container: MicroFrontendContainer) => void } = {}
+) {
   const containers = new Map<string, MicroFrontendContainer>();
   let initializing: MicroFrontendContainer | undefined;
   installContainerInit(({ container }) => {
     containers.set(container.instanceId, container);
     initializing = container;
+    options.onInit?.(container);
   });
   const initContainer = () => Reflect.get(getMicroFrontendGlobalContext(), 'initContainer') as (value: object) => void;
-  const body = (evaluation: { readonly instanceId?: string; readonly instanceOf?: string }) => {
+  const body = (evaluation: {
+    readonly instanceId?: string;
+    readonly evalId?: string;
+    readonly instanceOf?: string;
+  }) => {
     if (evaluation.instanceOf == null) {
       defineContainer({ appName: 'cart', sourceUrl: '/bundles/cart.hbc' }, body);
     }
-    initContainer()({ instanceId: evaluation.instanceId, appName: 'cart', sourceUrl: '/bundles/cart.hbc' });
+    const identity = options.legacyEvalId
+      ? { evalId: evaluation.evalId ?? 'native-evaluation-id' }
+      : { instanceId: evaluation.instanceId };
+    initContainer()({ ...identity, appName: 'cart', sourceUrl: '/bundles/cart.hbc' });
     const instanceId = initializing?.instanceId;
     exposeModule(createContainer('cart'), './App', { default: () => instanceId ?? 'none' });
   };
@@ -97,6 +104,9 @@ describe('createMicroFrontendRuntimeWithDependencies', () => {
   beforeEach(() => {
     Reflect.deleteProperty(globalThis, '__MICRO_FRONTEND__');
     resetPendingHostComponentStoreForTest();
+    resetInstanceIds();
+    resetAppCopies();
+    removeContainerDefinition('cart');
   });
 
   afterEach(() => vi.unstubAllGlobals());
@@ -176,12 +186,148 @@ describe('createMicroFrontendRuntimeWithDependencies', () => {
 
     // A closed session's instance never goes to another session.
     fixture.emit({ name: 'closeApp', params: { appName: 'cart', sessionId: 's2' } });
+    expect(getCopy('cart@2')).toBeUndefined();
+    expect(fixture.containers.get('cart@2')?.getSessionId()).toBe('s2');
+    expect(await fixture.runtime.importApp<AppModule>('cart/App', { sessionId: 's1' })).toBe(s1);
     open('s4');
     expect((await fixture.runtime.importApp<AppModule>('cart/App', { sessionId: 's4' })).default()).toBe('cart@4');
     expect(fixture.containers.get('cart@2')?.getSessionId()).toBe('s2');
 
     // Without a session, importApp returns the app's first instance.
     expect(await fixture.runtime.importApp<AppModule>('cart/App')).toBe(s1);
+  });
+
+  it('releases every unmounted instance and reopens with fresh modules without evaluating again', async () => {
+    const fixture = createCartBundleFixture();
+    fixture.runtime.onEvent(() => undefined);
+    await fixture.runtime.preloadApp('cart');
+    const first = fixture.containers.get('cart@1')!;
+    expect(first.getSessionId()).toBeUndefined();
+
+    for (let i = 1; i <= 10; i++) {
+      const sessionId = 's' + i;
+      fixture.emit({ name: 'openApp', params: { appName: 'cart', scheme: 'granite://cart', sessionId } });
+      const app = await fixture.runtime.importApp<AppModule>('cart/App', { sessionId });
+      expect(app.default()).toBe('cart@' + i);
+      expect(getCopy(app.default())?.container).toBeDefined();
+
+      fixture.emit({ name: 'closeApp', params: { appName: 'cart', sessionId } });
+      expect(getCopy(app.default())).toBeUndefined();
+      expect(fixture.containers.get(app.default())?.getSessionId()).toBe(sessionId);
+    }
+
+    expect(first.getSessionId()).toBe('s1');
+    expect((await fixture.runtime.importApp<AppModule>('cart/App')).default()).toBe('cart@1');
+    expect(fixture.nativeRuntime.evaluateScript).toHaveBeenCalledOnce();
+  });
+
+  it('isolates an in-flight evaluation from a new session with the same ID', async () => {
+    const fixture = createCartBundleFixture();
+    fixture.runtime.onEvent(() => undefined);
+    const open = () =>
+      fixture.emit({ name: 'openApp', params: { appName: 'cart', scheme: 'granite://cart', sessionId: 's1' } });
+    const evaluate = vi.mocked(fixture.nativeRuntime.evaluateScript).getMockImplementation()!;
+    vi.mocked(fixture.nativeRuntime.evaluateScript).mockImplementationOnce(async (request) => {
+      fixture.emit({ name: 'closeApp', params: { sessionId: 's1' } });
+      open();
+      await evaluate(request);
+    });
+
+    open();
+    const first = await fixture.runtime.importApp<AppModule>('cart/App', { sessionId: 's1' });
+    const second = await fixture.runtime.importApp<AppModule>('cart/App', { sessionId: 's1' });
+
+    expect(first.default()).toBe('cart@1');
+    expect(getCopy('cart@1')).toBeUndefined();
+    expect(second.default()).toBe('cart@2');
+    expect(getCopy('cart@2')?.sessionId).toBe('s1');
+  });
+
+  it('drops a copy registered after close even when React never mounted the session', async () => {
+    const fixture = createCartBundleFixture();
+    fixture.runtime.onEvent(() => undefined);
+    const evaluate = vi.mocked(fixture.nativeRuntime.evaluateScript).getMockImplementation()!;
+    vi.mocked(fixture.nativeRuntime.evaluateScript).mockImplementationOnce(async (request) => {
+      fixture.emit({ name: 'closeApp', params: { appName: 'cart', sessionId: 's1' } });
+      await evaluate(request);
+    });
+
+    fixture.emit({ name: 'openApp', params: { appName: 'cart', scheme: 'granite://cart', sessionId: 's1' } });
+    await fixture.runtime.importApp('cart/App', { sessionId: 's1' });
+    expect(getCopy('cart@1')).toBeUndefined();
+    expect(fixture.containers.get('cart@1')?.getSessionId()).toBe('s1');
+
+    fixture.emit({ name: 'openApp', params: { appName: 'cart', scheme: 'granite://cart', sessionId: 's2' } });
+    expect((await fixture.runtime.importApp<AppModule>('cart/App', { sessionId: 's2' })).default()).toBe('cart@2');
+  });
+
+  it('keeps the singleton for legacy bundles without a container definition across sessions', async () => {
+    const fixture = createRuntimeFixture();
+    fixture.runtime.onEvent(() => undefined);
+    const app = { default: () => 'legacy' };
+    vi.mocked(fixture.nativeRuntime.evaluateScript).mockImplementation(async () => {
+      exposeModule(createContainer('cart'), './App', app);
+    });
+
+    for (const sessionId of ['s1', 's2']) {
+      fixture.emit({ name: 'openApp', params: { appName: 'cart', scheme: 'granite://cart', sessionId } });
+      await expect(fixture.runtime.importApp('cart/App', { sessionId })).resolves.toBe(app);
+      fixture.emit({ name: 'closeApp', params: { sessionId } });
+    }
+    await expect(fixture.runtime.importApp('cart/App')).resolves.toBe(app);
+    expect(fixture.nativeRuntime.evaluateScript).toHaveBeenCalledOnce();
+  });
+
+  it('preserves legacy evalId routing and preloads a fresh instance after the last close', async () => {
+    const fixture = createCartBundleFixture({ legacyEvalId: true });
+    fixture.runtime.onEvent(() => undefined);
+    fixture.emit({ name: 'openApp', params: { appName: 'cart', scheme: 'granite://cart', sessionId: 's1' } });
+    const first = await fixture.runtime.importApp<AppModule>('cart/App', { sessionId: 's1' });
+    expect(first.default()).toBe('cart@1');
+    const lateOwner = fixture.containers.get('cart@1')!.getSessionId;
+    fixture.emit({ name: 'closeApp', params: { sessionId: 's1' } });
+    fixture.emit({ name: 'preloadApp', params: { appName: 'cart' } });
+    await vi.waitFor(() => expect(fixture.containers.has('cart@2')).toBe(true));
+    const preload = fixture.containers.get('cart@2')!;
+    expect(preload.getSessionId()).toBeUndefined();
+
+    fixture.emit({ name: 'openApp', params: { appName: 'cart', scheme: 'granite://cart', sessionId: 's2' } });
+    const next = await fixture.runtime.importApp<AppModule>('cart/App', { sessionId: 's2' });
+    expect(next.default()).toBe('cart@2');
+    expect(preload.getSessionId()).toBe('s2');
+    expect(lateOwner()).toBe('s1');
+    await expect(fixture.runtime.importApp('cart/App', { sessionId: 's2' })).resolves.toBe(next);
+    await expect(fixture.runtime.importApp('cart/App', { sessionId: 's1' })).resolves.toBe(first);
+    await expect(fixture.runtime.importApp('cart/App')).resolves.toBe(first);
+    expect(fixture.nativeRuntime.evaluateScript).toHaveBeenCalledOnce();
+  });
+
+  it('continues queued session imports after a missing module rejects', async () => {
+    const fixture = createCartBundleFixture();
+    fixture.runtime.onEvent(() => undefined);
+    fixture.emit({ name: 'openApp', params: { appName: 'cart', scheme: 'granite://cart', sessionId: 's1' } });
+    const missing = fixture.runtime.importApp('cart/Missing', { sessionId: 's1' });
+    const next = fixture.runtime.importApp<AppModule>('cart/App', { sessionId: 's1' });
+    await expect(missing).rejects.toMatchObject({ name: 'ExposedModuleNotFoundError' });
+    expect((await next).default()).toBe('cart@1');
+    expect(fixture.containers.size).toBe(1);
+  });
+
+  it('finishes an import when a hook synchronously closes the session during instance creation', async () => {
+    const fixture = createCartBundleFixture({
+      onInit(container) {
+        if (container.getSessionId() === 's2') {
+          fixture.emit({ name: 'closeApp', params: { sessionId: 's2' } });
+        }
+      },
+    });
+    fixture.runtime.onEvent(() => undefined);
+    for (const sessionId of ['s1', 's2', 's3']) {
+      fixture.emit({ name: 'openApp', params: { appName: 'cart', scheme: 'granite://cart', sessionId } });
+      const app = await fixture.runtime.importApp<AppModule>('cart/App', { sessionId });
+      expect(app.default()).toBe('cart@' + sessionId.slice(1));
+    }
+    expect(fixture.containers.get('cart@2')?.getSessionId()).toBe('s2');
   });
 
   it('formats instance ids with what the adapter returned for the defining evaluation', async () => {

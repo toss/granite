@@ -124,6 +124,29 @@ describe('container init (microFrontend plugin)', () => {
     ]);
   });
 
+  it('binds dispose to each evaluation and stays optional with old hosts', async () => {
+    const code = await wrap(
+      'globalThis.registrations.push(typeof __GRANITE_MICRO_FRONTEND__ === "undefined" ? null : __GRANITE_MICRO_FRONTEND__);'
+    );
+    const first = { dispose: () => {} };
+    const second = { dispose: () => {} };
+    const containerRuntimes = [first, second];
+    const context = run(code, {
+      registrations: [],
+      __GRANITE_DEFERRED_EVAL__: true,
+      __MICRO_FRONTEND__: {
+        initContainer: (_: unknown, receive: (containerRuntime: unknown) => void) => receive(containerRuntimes.shift()),
+      },
+    });
+    const evaluate = context.__GRANITE_DEFERRED_EVAL__ as (evaluation: object) => void;
+    evaluate({});
+    evaluate({ instanceOf: 'first' });
+    context.__MICRO_FRONTEND__ = { initContainer: () => ({}) };
+    evaluate({});
+    expect(context.registrations).toEqual([first, second, null]);
+    expect(context).not.toHaveProperty('__GRANITE_MICRO_FRONTEND__');
+  });
+
   it('does not define the container without the evaluation argument', async () => {
     const definitions: unknown[] = [];
     run(await wrap('globalThis.ran = true;'), {
