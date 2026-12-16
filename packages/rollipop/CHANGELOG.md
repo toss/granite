@@ -1,5 +1,11 @@
 # @granite-js/rollipop
 
+## 3.3.0
+
+### Patch Changes
+
+- @granite-js/config@3.3.0
+
 ## 3.2.2
 
 ### Patch Changes
